@@ -1,0 +1,48 @@
+# Default configuration. Override any value with an environment variable:
+#   SHOESEARCH_SEED=123
+#   SHOESEARCH_PATHS__DB_PATH=/tmp/catalogue.sqlite
+#   SHOESEARCH_EMBEDDING__BATCH_SIZE=32
+# Nested keys use a double underscore. See src/shoesearch/config.py.
+
+# Every stochastic step reads this. Seeds live in config, never in code.
+seed = 17
+
+[paths]
+data_dir = "data"
+raw_dir = "data/raw"
+cache_dir = "data/cache"
+index_dir = "data/indexes"
+db_path = "data/catalogue.sqlite"
+
+[catalogue]
+# UT Zappos50K. Academic, non-commercial use only (D14, docs/licenses.md).
+base_url = "https://vision.cs.utexas.edu/projects/finegrained/utzap50k"
+# The square archive is used for a consistent aspect ratio into CLIP (R4).
+images_archive = "ut-zap50k-images-square.zip"
+metadata_archive = "ut-zap50k-data.zip"
+
+[embedding]
+batch_size = 64
+# "auto" picks mps on Apple Silicon, else cpu.
+device = "auto"
+# Images are encoded once per model and cached by content hash.
+num_workers = 4
+
+# The fashion-tuned model under test (H1).
+[embedding.models.fashion]
+label = "marqo-fashionclip"
+open_clip_model = "hf-hub:Marqo/marqo-fashionCLIP"
+pretrained = ""
+
+# The matched baseline: the checkpoint Marqo fine-tuned from, so a win for
+# the fashion model is not just a win for a different backbone (D5).
+[embedding.models.baseline]
+label = "openclip-vit-b-16-laion2b"
+open_clip_model = "ViT-B-16"
+pretrained = "laion2b_s34b_b88k"
+
+[retrieval]
+top_k = 10
+recall_ks = [1, 5, 10, 50]
+# "faiss" (flat inner product) or "numpy" (exact matmul fallback).
+backend = "faiss"

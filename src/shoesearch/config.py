@@ -1,0 +1,224 @@
+"""Typed configuration loaded from TOML, overridable by environment variables.
+
+Framework-free on purpose: config is read by the model router, the retrieval
+tools, the eval harness and every architecture, so it must not drag a
+dependency into any of them.
+
+Load order, lowest precedence first:
+
+1. the dataclass defaults below,
+2. ``config/default.toml`` (or the path given to :func:`load_config`),
+3. environment variables prefixed ``SHOESEARCH_``, nested with ``__``.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from collections.abc import Mapping, MutableMapping
+from dataclasses import dataclass, field, fields, is_dataclass
+from pathlib import Path
+from typing import Any, get_args, get_origin
+
+ENV_PREFIX = "SHOESEARCH_"
+NESTING_SEPARATOR = "__"
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "default.toml"
+
+
+@dataclass(frozen=True)
+class Paths:
+    """Filesystem layout. Relative paths resolve against the project root."""
+
+    data_dir: Path = Path("data")
+    raw_dir: Path = Path("data/raw")
+    cache_dir: Path = Path("data/cache")
+    index_dir: Path = Path("data/indexes")
+    db_path: Path = Path("data/catalogue.sqlite")
+
+    def resolved(self) -> Paths:
+        """Return a copy with every relative path anchored to the project root."""
+        anchored = {f.name: _anchor(getattr(self, f.name)) for f in fields(self)}
+        return Paths(**anchored)
+
+
+@dataclass(frozen=True)
+class CatalogueConfig:
+    base_url: str = "https://vision.cs.utexas.edu/projects/finegrained/utzap50k"
+    images_archive: str = "ut-zap50k-images-square.zip"
+    metadata_archive: str = "ut-zap50k-data.zip"
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """One open_clip checkpoint.
+
+    ``pretrained`` is empty for ``hf-hub:`` models, which carry their weights
+    in the hub repo itself.
+    """
+
+    label: str
+    open_clip_model: str
+    pretrained: str = ""
+
+    @property
+    def pretrained_or_none(self) -> str | None:
+        return self.pretrained or None
+
+
+@dataclass(frozen=True)
+class EmbeddingConfig:
+    batch_size: int = 64
+    device: str = "auto"
+    num_workers: int = 4
+    models: dict[str, ModelSpec] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RetrievalConfig:
+    top_k: int = 10
+    recall_ks: tuple[int, ...] = (1, 5, 10, 50)
+    backend: str = "faiss"
+
+
+@dataclass(frozen=True)
+class Config:
+    seed: int = 17
+    paths: Paths = field(default_factory=Paths)
+    catalogue: CatalogueConfig = field(default_factory=CatalogueConfig)
+    embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
+    retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
+
+
+def load_config(
+    path: Path | str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Config:
+    """Build a :class:`Config` from TOML plus environment overrides."""
+    config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+    data: dict[str, Any] = {}
+    if config_path.exists():
+        with config_path.open("rb") as handle:
+            data = tomllib.load(handle)
+
+    _apply_env_overrides(data, os.environ if env is None else env)
+    config = _build(Config, data)
+    return Config(
+        seed=config.seed,
+        paths=config.paths.resolved(),
+        catalogue=config.catalogue,
+        embedding=config.embedding,
+        retrieval=config.retrieval,
+    )
+
+
+def _anchor(value: Path) -> Path:
+    return value if value.is_absolute() else PROJECT_ROOT / value
+
+
+def _apply_env_overrides(data: MutableMapping[str, Any], env: Mapping[str, str]) -> None:
+    """Overlay ``SHOESEARCH_A__B=value`` onto ``data["a"]["b"]``, in place."""
+    for raw_key, raw_value in env.items():
+        if not raw_key.startswith(ENV_PREFIX):
+            continue
+        parts = [p.lower() for p in raw_key[len(ENV_PREFIX) :].split(NESTING_SEPARATOR) if p]
+        if not parts:
+            continue
+        cursor: MutableMapping[str, Any] = data
+        for part in parts[:-1]:
+            existing = cursor.get(part)
+            if not isinstance(existing, MutableMapping):
+                existing = {}
+                cursor[part] = existing
+            cursor = existing
+        cursor[parts[-1]] = raw_value
+
+
+def _build(cls: type, data: Any) -> Any:
+    """Instantiate a (possibly nested) dataclass from plain parsed data."""
+    if not isinstance(data, Mapping):
+        raise TypeError(f"expected a table for {cls.__name__}, got {type(data).__name__}")
+
+    kwargs: dict[str, Any] = {}
+    known = {f.name: f for f in fields(cls)}
+    for key, value in data.items():
+        spec = known.get(key)
+        if spec is None:
+            # Unknown keys are ignored rather than fatal: the TOML file is
+            # shared with future milestones that add sections.
+            continue
+        kwargs[key] = _coerce(spec.type, value, f"{cls.__name__}.{key}")
+    return cls(**kwargs)
+
+
+def _coerce(annotation: Any, value: Any, where: str) -> Any:
+    """Convert a parsed TOML or environment value to the annotated type."""
+    if isinstance(annotation, str):
+        annotation = _resolve_annotation(annotation)
+
+    if is_dataclass(annotation):
+        return _build(annotation, value)
+
+    origin = get_origin(annotation)
+    if origin is dict:
+        _, value_type = get_args(annotation)
+        if not isinstance(value, Mapping):
+            raise TypeError(f"{where}: expected a table, got {type(value).__name__}")
+        return {str(k): _coerce(value_type, v, f"{where}.{k}") for k, v in value.items()}
+    if origin is tuple:
+        (item_type, _) = get_args(annotation)
+        items = value if isinstance(value, (list, tuple)) else _split_scalar_list(value)
+        return tuple(_coerce(item_type, v, where) for v in items)
+    if origin is list:
+        (item_type,) = get_args(annotation)
+        items = value if isinstance(value, (list, tuple)) else _split_scalar_list(value)
+        return [_coerce(item_type, v, where) for v in items]
+
+    if annotation is Path:
+        return Path(str(value)).expanduser()
+    if annotation is bool:
+        return _to_bool(value, where)
+    if annotation is int:
+        return int(value)
+    if annotation is float:
+        return float(value)
+    if annotation is str:
+        return str(value)
+    return value
+
+
+def _resolve_annotation(annotation: str) -> Any:
+    """Resolve a string annotation (from ``from __future__ import annotations``)."""
+    namespace = {
+        "Path": Path,
+        "Paths": Paths,
+        "CatalogueConfig": CatalogueConfig,
+        "ModelSpec": ModelSpec,
+        "EmbeddingConfig": EmbeddingConfig,
+        "RetrievalConfig": RetrievalConfig,
+        "dict": dict,
+        "tuple": tuple,
+        "list": list,
+        "int": int,
+        "str": str,
+        "bool": bool,
+        "float": float,
+    }
+    return eval(annotation, namespace)  # noqa: S307 - annotations are our own source
+
+
+def _split_scalar_list(value: Any) -> list[str]:
+    """Environment variables arrive as strings: ``"1,5,10"`` is a list."""
+    return [part.strip() for part in str(value).split(",") if part.strip()]
+
+
+def _to_bool(value: Any, where: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    lowered = str(value).strip().lower()
+    if lowered in {"1", "true", "yes", "on"}:
+        return True
+    if lowered in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{where}: cannot read {value!r} as a boolean")
