@@ -1,0 +1,28 @@
+flowchart TB
+  IN["Shopper turn<br/>transcript + session state"] --> ORCH
+
+  subgraph TEAM["V3 specialist team: centralised orchestration, one level of delegation"]
+    direction TB
+    ORCH["ORCHESTRATOR<br/>plans the turn, delegates, merges results,<br/>enforces budgets. No tools of its own."]
+    INTENT["INTENT agent<br/>intent + slots from the utterance<br/>classifier first, LLM fallback<br/>tool: describe_image"]
+    PREF["PREFERENCE agent<br/>tracks likes, dislikes, constraints<br/>writes the preference summary<br/>tools: none (state only)"]
+    RETR["RETRIEVAL agent<br/>picks S1, S2 or S3, runs the searches,<br/>fuses image and caption ranks<br/>tools: search_*, filter_attributes"]
+    CRIT["CRITIC agent<br/>do the results match the request?<br/>flags false attribute claims<br/>tool: get_item_details (read only)"]
+    TALK["TALKER agent (small model)<br/>fast spoken reply, clarifying questions<br/>tools: none"]
+  end
+
+  ORCH -->|"1 parse"| INTENT
+  ORCH -->|"2 update"| PREF
+  ORCH -->|"4 speak"| TALK
+  ORCH -->|"3 search"| RETR
+  RETR <-->|"candidates out,<br/>reject back<br/>(max 2 retries)"| CRIT
+  CRIT -->|"approve"| ORCH
+  ORCH --> OUT["Events out<br/>Speak(text), ShowResults(item ids)"]
+
+  STATE[("Shared session state (blackboard)<br/>turns, intent + slots, shown items,<br/>likes / dislikes, preferences<br/>writers: Intent, Preference, Orchestrator<br/>all others read only")]
+  GUARD["Guardrails<br/>delegation depth 1, no agent-to-agent chatter<br/>max 2 critic retries<br/>per-turn time budget, best-so-far fallback<br/>typed JSON messages<br/>spend caps on hosted calls"]
+  TRACE[("Trace store<br/>every agent message and tool call<br/>is one span")]
+
+  TEAM <-.-> STATE
+  GUARD -.-> ORCH
+  TEAM -.-> TRACE

@@ -1,0 +1,193 @@
+# Architecture: voice-driven interactive shoe search (multi-agent experiments)
+
+Status: draft v0.1, 2026-11-17. Owner: Nagendra. Review: optional at this stage.
+
+## 1. Purpose and scope
+
+A shopper describes the shoe they want by voice. The system searches a shoe catalogue, shows candidates, and keeps refining from spoken feedback ("same but darker, less chunky") until the shopper is happy.
+
+The product is the vehicle. The real deliverable is an experiment platform that compares a conventional NLU pipeline, a single agent, and several multi-agent architectures on accuracy, latency and cost, with a rigorous evaluation harness. Findings are written up as two blog posts and a technical report.
+
+Non-goals for v1: production hardening, real customer data, carts or payments, streaming speech with barge-in (push-to-talk first), multiple languages.
+
+## 2. System overview
+
+![System components](diagrams/01-system-components.svg)
+
+| Component | Responsibility | Proposed tech | Notes |
+|---|---|---|---|
+| Catalogue ingest | Load images and metadata into SQLite | Python, SQLite | UT Zappos50K. Check the dataset license first. |
+| Image embeddings | One vector per shoe image | Marqo-FashionCLIP (Apache-2.0) and a plain OpenCLIP baseline, via open_clip | L2-normalised; cosine via inner product |
+| VLM enrichment | Structured attributes and a short caption for a subset (~5k shoes; a few hundred if time is short) | A small open VLM via Ollama. Qwen3-VL and Gemma 4 are candidates (verify sizes and licenses) | Benchmark speed on 50 images first. Cache by image hash. |
+| Caption embeddings | Text vectors for the captions | A small open text-embedding model (choose in M1) | A separate space from CLIP. Never compare raw scores across spaces. |
+| Indexes | Nearest-neighbour search | FAISS, flat inner product | 50k x 512 floats is about 100 MB |
+| Speech to text | Transcribe push-to-talk audio | faster-whisper (model size from a benchmark) | Local and open-source; compare small and medium models |
+| Text to speech | Assistant voice and simulated shopper audio | An open TTS model (Kokoro or Piper: verify license and status), or macOS `say` for the first cut | |
+| Model router | One entry point for every LLM and VLM call; backend chosen by config | A thin Python module | Emits a trace span per call. Enforces spend caps on hosted backends. |
+| Architectures | V0 to V4 behind one interface | Python; LangGraph for the orchestration in V1 to V4 (D13, proposed) | See section 4. V0 uses no framework. |
+| Session state | Turns, shown items, likes and dislikes, preference summary | In memory, persisted to SQLite | |
+| Trace store | One span per agent, tool and model call | JSONL or SQLite, OpenTelemetry-style attribute names | Feeds evaluation and failure labelling |
+| API and UI | Session API and a results grid with push-to-talk | FastAPI; minimal web UI (decide in M2) | |
+
+### The one interface every architecture implements (sketch)
+
+```python
+@dataclass
+class Utterance:
+    text: str                       # transcript, or text directly in eval
+    audio_path: str | None = None   # present only for audio turns
+
+@dataclass
+class Speak:        text: str             # assistant speech, sent to TTS
+@dataclass
+class ShowResults:  item_ids: list[str]   # ranked items for the results grid
+@dataclass
+class Done:         pass
+
+class Architecture(Protocol):
+    name: str
+    def respond(self, session: SessionState, utterance: Utterance
+                ) -> AsyncIterator[Speak | ShowResults | Done]: ...
+```
+
+Streaming events, not a single return value, so the talker-reasoner variant can speak first and show results later. The eval harness and the web UI consume the same stream.
+
+## 3. One turn, and the latency budget
+
+![Turn sequence](diagrams/02-turn-sequence.svg)
+
+The diagram shows V2 (talker-reasoner). Other variants emit the same events in different patterns. V1 emits `Speak` and `ShowResults` together at the end.
+
+Initial latency targets (proposals to calibrate in M2, not measurements):
+
+- First audio within about 2.5 s of the end of the shopper's speech, for variants with a fast talker.
+- Results grid within about 8 s.
+
+Ollama answers one request at a time, so parallel agents on one laptop do not run in parallel. Measure latency end to end. Treat it as a headline result, not an implementation detail.
+
+## 4. Architecture variants
+
+| ID | Name | How it works | Why it is in the study | Main risk |
+|---|---|---|---|---|
+| V0 | Conventional pipeline | Intent classifier (rules or a small trained model), slot filling, fixed dialogue policy, retrieval, templated replies | The conventional NLU baseline | Brittle on free-form relative feedback |
+| V1 | Single agent with tools | One LLM (qwen3:8b) with tool calling | The baseline any multi-agent design must beat | Slow turns; tool-call errors from a small model |
+| V2 | Talker-reasoner | A small fast talker speaks and clarifies; a reasoner runs retrieval and critique in the background | Tests whether it cuts perceived latency without losing accuracy | State sync between the two; two models in memory |
+| V3 | Specialist team | Orchestrator plus intent, preference-tracker, retrieval and critic agents | Tests whether specialist roles add accuracy | More calls means more latency and error amplification |
+| V4 | Hybrid router | A classifier sends simple turns to V0 and complex ones to V2 or V3 | Cost- and latency-aware combination | Router mistakes; added complexity |
+
+V1 to V4 are built on one orchestration framework, LangGraph (D13, proposed), so the comparison between them is not confounded by different frameworks. V0 uses none. The model router, retrieval tools, tracing and evaluation harness are our own code, so every model call is traced and priced the same way in every variant. Framework overhead is measured separately from model latency.
+
+Wiring of all five variants:
+
+![Variants wiring](diagrams/05-variants-wiring.svg)
+
+### V3 specialist team in detail
+
+![Multi-agent topology](diagrams/04-multi-agent-topology.svg)
+
+The orchestrator is the only agent that talks to the others (centralised orchestration, one level of delegation). Agents do not message each other, which limits the error amplification seen with independent agents in the scaling study cited in the related work.
+
+| Agent | Responsibility | Model (to benchmark) | Tools | Writes to shared state |
+|---|---|---|---|---|
+| Orchestrator | Plans the turn, delegates, merges results, enforces budgets | qwen3:8b | none | turn plan, final results |
+| Intent | Intent and slots from the utterance; classifier first, LLM fallback | small classifier, then qwen3:8b | describe_image | intent and slots |
+| Preference | Tracks likes, dislikes and constraints; writes the preference summary | qwen3:8b | none (state only) | preference summary |
+| Retrieval | Chooses S1, S2 or S3, runs searches, fuses image and caption ranks | qwen3:8b | search_text, search_similar, search_composed, filter_attributes | candidate list |
+| Critic | Checks candidates against the request; flags false attribute claims | qwen3:8b | get_item_details (read only) | none (returns approve or reject) |
+| Talker | Fast spoken reply and clarifying questions | small model (1 to 4B) | none | none |
+
+Guardrails: delegation depth 1, at most 2 critic retries per turn, a per-turn time budget with a best-so-far fallback, typed JSON messages between agents, and spend caps on hosted calls.
+
+## 5. Shared latent space and retrieval strategies
+
+CLIP-style models place images and text in one embedding space, which gives three retrieval modes from one image index: text to image, image to image, and composed (an image plus a spoken change). A second, separate space holds embeddings of VLM-generated captions.
+
+Composed retrieval strategies to compare:
+
+- **S1 embedding composition:** `q = normalize(e_img(base) + alpha * e_txt(feedback))`, with alpha tuned on the dev set.
+- **S2 LLM rewrite:** the LLM turns the base item's attributes plus the feedback into a full description, which is embedded and searched text to image.
+- **S3 Rocchio-style relevance feedback:** `q' = beta*q + gamma*mean(liked) - delta*mean(disliked)` in embedding space (classic IR relevance feedback).
+
+Fusing results from the image index and the caption index uses reciprocal rank fusion. It works on ranks, so it avoids calibrating scores across spaces. Text and image embeddings sit in offset regions of the shared space (the modality gap), which is why raw cross-modal scores are not comparable. See the related work.
+
+## 6. Evaluation harness
+
+![Evaluation harness](diagrams/03-eval-harness.svg)
+
+Protocol:
+
+- **Targets:** about 60 shoes, stratified by difficulty (near-duplicate density measured from embedding neighbours). 20 are a dev set for tuning (alpha, thresholds). 40 are held out for reporting.
+- **Session:** up to 8 turns. Success means the target is among the top-k shown items (k=5 primary) at any turn.
+- **Runs:** 3 seeds per (target, architecture). Report means with bootstrap confidence intervals.
+- **Shopper simulator:** an LLM from a different model family than the system's LLM. The first utterance is pre-generated and cached. Feedback each turn is conditioned on what was shown. A subset of turns goes through TTS and then STT to measure sensitivity to recognition errors.
+- **Metrics:** success@k; turns to success; time to first response and to results (p50 and p95); model calls and tokens per session; rate of false attribute claims (the assistant says something untrue of a shown shoe, judged against ground-truth attributes); word error rate on the audio subset.
+- **Scale:** roughly 60 targets x 5 variants x 3 runs is about 900 sessions, which at several seconds per local model call is tens of hours. Start with a 20-target pilot. V0 is nearly free. Run the rest as overnight batches and cache everything cacheable. Revisit the sizes after measuring per-turn latency in M2.
+- **Smaller catalogue fallback:** if time is tight, narrow the catalogue to a few hundred shoes. Build it around clusters of near-duplicates (same category, brand and colour family) so retrieval stays hard; a small, easy catalogue makes every architecture look good and hides the differences. Keep the 20 dev and 40 held-out split, and make sure each target has look-alikes in the catalogue.
+- **Failure analysis:** label failed sessions with a taxonomy adapted from MAST (see related work).
+
+Threats to validity (to state alongside any results): simulator realism and bias; one catalogue (shoes, studio photos); small local models; embedding models may have seen the public dataset; one laptop; framework overhead in the orchestrated variants.
+
+## 7. Hypotheses
+
+These are hypotheses to test, not claims. Negative results are acceptable.
+
+- **H1:** A fashion-tuned embedding model beats generic OpenCLIP on recall@k for shoe queries.
+- **H2:** The composition strategy (S1, S2, S3, or a fusion) changes turns-to-success on relative feedback.
+- **H3:** V2 sharply reduces time to first response versus V1 without lowering success@k.
+- **H4:** V3 helps on hard targets (many near-duplicates) but not on easy ones, and costs more latency.
+- **H5:** A critic reduces the rate of false attribute claims.
+- **H6:** V4 gives the best success per second of latency and per unit of compute.
+
+## 8. Resource budget
+
+Hardware: Apple Silicon M5 Pro, 24 GB unified memory. These resident-size estimates need benchmarking before you rely on them:
+
+| Model | Estimated memory | Notes |
+|---|---|---|
+| qwen3:8b | about 5 GB | Check the exact size with `ollama list` |
+| Small talker model | 1 to 3 GB | Candidate to benchmark |
+| faster-whisper | 1 to 2 GB | Depends on model size |
+| CLIP-style encoder | under 1 GB | |
+| Small VLM | 4 to 6 GB | Loaded only for enrichment and `describe_image`; unload otherwise |
+
+Runtime working set is roughly 9 to 12 GB. Cap Ollama's loaded models.
+
+Money: total cap of 100 USD for Azure and any hosted model runs. Local development and evals cost nothing beyond electricity. A hosted reference run on a subset costs about 5 USD on a mini-class model or about 30 USD on a frontier model. The Azure demo is budgeted at 30 to 40 USD, with a 20 USD buffer. These are estimates from third-party price summaries; confirm in the Azure pricing calculator.
+
+## 9. Deployment on Azure (phase 2, after the local version works)
+
+- Containerise the app. Run it on Azure Container Apps with minimum replicas set to 0 so compute scales to zero.
+- Models, two options to decide at the Dec 4 gate: (a) pay-per-token managed endpoints (check which open models are offered), or (b) a GPU VM started for hours, not days, and deallocated afterwards (disks keep billing while deallocated).
+- Guardrails: one resource group tagged with an expiry date; budget alerts at 50%, 80% and 100% (alerts only, they do not stop spend); low token quotas on model deployments; a Friday check of Cost Analysis; a calendar reminder to delete the resource group after the demo.
+- Avoid managed vector search. It bills around the clock even when idle, and 50k vectors fit in memory.
+
+## 10. Open questions for reviewers
+
+1. Do the V3 roles each earn their place, or should some be dropped before building?
+2. Is the shopper simulator realistic enough? Should we add a few real human sessions?
+3. Are the latency targets realistic for a voice experience?
+4. Is UT Zappos50K rich enough, or should a second catalogue be added?
+5. Is push-to-talk acceptable for the demo, or is streaming needed?
+6. Is the scope realistic for four weeks at two to three hours a day?
+7. Which Azure model option (a or b) fits the demo best?
+
+## 11. Related work
+
+- [Fashion IQ: retrieving images by natural language feedback](https://arxiv.org/abs/1905.12794)
+- [Agents Thinking Fast and Slow: a Talker-Reasoner architecture](https://arxiv.org/abs/2410.08328)
+- [Towards a science of scaling agent systems (Google Research)](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/)
+- [Why Do Multi-Agent LLM Systems Fail? (MAST)](https://arxiv.org/abs/2503.13657)
+- [Mind the Gap: the modality gap in contrastive models](https://arxiv.org/abs/2203.02053)
+- [Zero-shot composed image retrieval with textual inversion](https://arxiv.org/abs/2303.15247)
+- [A survey on composed image retrieval](https://dl.acm.org/doi/10.1145/3723879)
+- [Building effective agents (Anthropic)](https://www.anthropic.com/research/building-effective-agents)
+- [UT Zappos50K](https://vision.cs.utexas.edu/projects/finegrained/utzap50k/)
+- [Marqo-FashionCLIP model page](https://huggingface.co/Marqo/marqo-fashionCLIP/blob/main/README.md)
+
+## Regenerating the diagrams
+
+The Mermaid sources are in `diagrams/*.mmd` (01 system components, 02 turn sequence, 03 evaluation harness, 04 multi-agent topology, 05 variants wiring). They render on GitHub and in VS Code with a Mermaid preview extension. To rebuild the SVG and PNG exports:
+
+```bash
+npx -p @mermaid-js/mermaid-cli mmdc -i diagrams/01-system-components.mmd -o diagrams/01-system-components.svg -b white
+```

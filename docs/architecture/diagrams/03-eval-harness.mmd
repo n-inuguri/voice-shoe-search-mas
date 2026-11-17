@@ -1,0 +1,17 @@
+flowchart LR
+  CAT[("Catalogue +<br/>ground-truth attributes")] --> SAMP["Target sampler<br/>stratified by difficulty"]
+  SAMP --> SIM["Shopper simulator<br/>LLM from a different family<br/>sees target image + attributes"]
+
+  subgraph SUT["System under test"]
+    direction LR
+    STT2["faster-whisper<br/>(audio turns only)"] --> ARCH2["Architecture<br/>V0 to V4"]
+  end
+
+  SIM -->|"utterance: text, or<br/>TTS audio + noise"| SUT
+  SUT -->|"shown items<br/>+ spoken reply"| JUDGE{"Target in<br/>top-k shown?"}
+  JUDGE -->|"no: relative feedback"| SIM
+  JUDGE -->|"yes, or max turns"| MET["Session metrics<br/>success@k, turns, latency,<br/>cost, false claims, WER"]
+  SUT -.-> TR[("Trace store")]
+  MET --> RUNS[("Run store<br/>seed, config, git hash")]
+  TR --> RUNS
+  RUNS --> AN["Analysis<br/>confidence intervals,<br/>failure taxonomy"]

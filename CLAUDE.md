@@ -1,0 +1,74 @@
+# CLAUDE.md: voice-shoe-search-mas
+
+## What this is
+
+A voice-driven, multimodal shoe-search assistant. The shopper describes a shoe by voice; the system retrieves from a catalogue and refines the results turn by turn from spoken feedback until the shopper is happy.
+
+It is built as an experiment platform. We compare a conventional NLU pipeline, a single agent, and several multi-agent architectures on accuracy, latency and cost. Findings are written up later: two blog posts and a technical report.
+
+Owner: Nagendra. This is a solo project.
+
+Read these before doing anything: `docs/architecture/architecture.md`, `docs/decisions.md`, `docs/plan.md`.
+
+## Hard constraints
+
+1. **Local-first, open-source models by default.** Hosted or cloud models only for small, explicit reference runs.
+2. **Total cloud spend cap: 100 USD** (Azure and any hosted model runs combined). Never create, start or leave running any cloud resource without asking first. No always-on resources; prefer scale-to-zero. Everything in one resource group tagged with the project name and an expiry date.
+3. **Hardware: Apple Silicon M5 Pro, 24 GB.** Check a model's size before pulling it and ask before downloading anything over 1 GB. Ollama answers one request at a time, so agents do not run in parallel locally.
+4. **No client data.** Public datasets only. Verify the license of every dataset and model and record it in `docs/licenses.md`.
+5. **Never commit** `data/`, model weights, audio, `.env` or credentials.
+6. **This repository will be public.** Never put personal, financial, organisational or client details in any tracked file: docs, code comments, commit messages, notebooks. Such notes go in `private/`, which is gitignored.
+
+## Architecture in brief
+
+- Offline: ingest UT Zappos50K, embed images (Marqo-FashionCLIP and an OpenCLIP baseline), enrich a ~5k subset with a small open VLM, build FAISS indexes and a SQLite attribute store.
+- Online turn: push-to-talk, faster-whisper, an architecture (V0 to V4) behind one streaming interface, shared retrieval tools, TTS, results grid.
+- Variants: V0 conventional pipeline, V1 single agent with tools, V2 talker-reasoner, V3 specialist team, V4 hybrid router.
+- Retrieval strategies for spoken feedback: S1 embedding composition, S2 LLM rewrite, S3 Rocchio-style relevance feedback. Fuse image and caption indexes by reciprocal rank.
+- Evaluation: a simulated shopper (a different model family from the system's LLM) pursues a hidden target shoe. Metrics: success@k, turns, latency p50 and p95, calls and tokens, false attribute claims, word error rate.
+
+## Working rules
+
+- **Eval-first.** A variant is not done until the harness runs it and writes metrics.
+- Everything an architecture does goes through the shared interface. Every model call goes through the model router and emits a trace span.
+- Seeds live in config. Cache expensive artifacts under `data/cache`, keyed by content hash.
+- Python 3.12 or newer, uv, pytest, FastAPI, type hints.
+- **Orchestration uses LangGraph for V1 to V4 (D13, proposed).** V0, the model router, retrieval tools, tracing and the eval harness stay framework-free. Every model call still goes through the model router, so nothing is hidden from the trace. Do not add CrewAI or a second agent framework. Verify the current LangGraph version and license before adding it, and measure framework overhead separately from model latency.
+- Plan before large changes. Keep commits small. Write tests for retrieval and metrics.
+- Record findings in `docs/lab-notebook.md` as they happen: dated bullets with numbers and the config used. This feeds the blog posts and the technical report.
+- When a decision changes, update `docs/decisions.md`. Do not silently diverge from the architecture.
+- When unsure about a model name, version, license or price, verify it instead of assuming. These change quickly.
+
+## Planned layout
+
+```
+src/shoesearch/   catalogue/  retrieval/  speech/  agents/  llm/  api/  tracing/
+web/              minimal UI
+eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
+data/             gitignored: datasets, indexes, caches
+docs/             architecture/, decisions.md, plan.md, licenses.md, lab-notebook.md
+tests/
+```
+
+## Current milestone: M1, due Fri 2026-11-20
+
+Time is tight (about three working days of part-time effort), so M1 is split into must-haves and stretch items. Do the must-haves in order.
+
+Must:
+- [ ] Repo scaffold: uv project, pytest, config via env or TOML
+- [ ] Download UT Zappos50K (check the license first; ask before downloading over 1 GB) and ingest to SQLite
+- [ ] Embedding job with OpenCLIP and Marqo-FashionCLIP; build FAISS indexes. Measure encode speed on Apple Silicon and embed a 10k-shoe subset first (a few hundred shoes is enough for the go/no-go if time is tight); embed all 50k only if the speed allows
+- [ ] Retrieval: text to image and image to image
+- [ ] Architecture interface plus V0 and V1 stubs (a fake LLM is fine)
+- [ ] First lab-notebook entry: text-to-image recall@k, generic versus fashion CLIP
+
+Stretch (may slip into early M2):
+- [ ] Composition strategy S1
+- [ ] Eval harness skeleton: target sampler, scripted shopper, success@k and turns, run store
+- [ ] Trace spans
+
+M1 is the go/no-go check: can the right shoe be retrieved from text descriptions at a reasonable recall@k?
+
+Out of scope for M1: voice, VLM enrichment, multi-agent variants, Azure.
+
+If behind schedule, the cut order is in `docs/plan.md` ("Effort check"). Never cut: V0, V1, one multi-agent variant, the eval harness and the lab notebook.

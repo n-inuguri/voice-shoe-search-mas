@@ -1,0 +1,29 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Secrets, local config and private notes
+.env
+*.local
+private/
+
+# Data, models and artifacts (never commit)
+data/
+models/
+*.faiss
+*.wav
+*.webm
+*.mp3
+eval/runs/
+
+# Web
+node_modules/
+web/dist/
+
+# OS and editor
+.DS_Store
+.vscode/
+.idea/

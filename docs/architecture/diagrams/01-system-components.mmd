@@ -1,0 +1,40 @@
+flowchart LR
+  subgraph ONLINE["ONLINE: one shopper turn"]
+    direction TB
+    UI["Web UI<br/>push-to-talk, results grid,<br/>like / dislike"] --> API["FastAPI<br/>session API"]
+    API --> STT["Speech to text<br/>faster-whisper"]
+    STT --> ARCH{{"Architecture under test<br/>V0 to V4, pluggable<br/>(one shared interface)"}}
+    ARCH --> TTS["Text to speech"]
+    TTS --> API
+  end
+
+  STATE[("Session state<br/>turns, shown items,<br/>liked / disliked,<br/>preference summary")]
+  ROUTER["Model router<br/>ollama / hosted / Azure<br/>(config switch only)"]
+  TOOLS["Shared retrieval tools<br/>search_text, search_similar,<br/>search_composed, filter_attributes,<br/>get_item_details, describe_image"]
+  TRACE[("Trace store<br/>one span per agent, tool<br/>and model call:<br/>latency, tokens")]
+
+  ARCH <--> STATE
+  ARCH --> ROUTER
+  ARCH --> TOOLS
+  ARCH -.-> TRACE
+  TOOLS -.-> TRACE
+  ROUTER -.-> TRACE
+
+  subgraph STORES["Catalogue stores"]
+    direction TB
+    VIDX[("Image index<br/>FAISS")]
+    TIDX[("Caption index<br/>FAISS")]
+    META[("Attribute store<br/>SQLite")]
+  end
+
+  TOOLS --> STORES
+
+  subgraph OFFLINE["OFFLINE: catalogue pipeline (run once, cached)"]
+    direction TB
+    DS["UT Zappos50K<br/>images + metadata"] --> ING["Ingest"]
+    ING --> EMB["Image embeddings<br/>Marqo-FashionCLIP<br/>+ OpenCLIP baseline"]
+    ING --> VLM["VLM enrichment<br/>subset of ~5k shoes<br/>attributes + caption"]
+    VLM --> TEMB["Caption embeddings<br/>text model"]
+  end
+
+  OFFLINE --> STORES

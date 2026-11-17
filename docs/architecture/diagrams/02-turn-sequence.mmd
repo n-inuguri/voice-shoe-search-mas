@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  actor S as Shopper
+  participant UI as Web UI
+  participant STT as faster-whisper
+  participant T as Talker (small model)
+  participant R as Reasoner (qwen3:8b)
+  participant X as Retrieval tools
+  participant TTS as Text to speech
+
+  S->>UI: speaks (push-to-talk)
+  UI->>STT: audio
+  STT-->>T: transcript
+  Note over S,TTS: Target, to calibrate: first audio within about 2.5 s of end of speech
+  par Talker responds immediately
+    T->>TTS: short acknowledgement or clarifying question
+    TTS-->>UI: audio plays
+  and Reasoner works in the background
+    T->>R: transcript + session state
+    R->>X: search_composed(base item, feedback text)
+    X-->>R: top-k candidates + scores
+    R->>R: critic: do results match the request?
+    R-->>UI: ShowResults(ranked item ids)
+  end
+  Note over S,TTS: Target, to calibrate: results grid within about 8 s
+  R-->>T: one-line result summary
+  T->>TTS: spoken summary + next question
+  TTS-->>UI: audio plays
+  S->>UI: like / dislike / next spoken feedback
+  Note over UI,T: The session API records likes and dislikes in session state,<br/>so the next turn starts from the updated preferences
