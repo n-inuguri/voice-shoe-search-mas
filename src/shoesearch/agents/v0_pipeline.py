@@ -26,6 +26,7 @@ from shoesearch.agents.interface import (
     Utterance,
 )
 from shoesearch.agents.tools import SearchTools
+from shoesearch.config import Config
 
 
 class Intent(StrEnum):
@@ -105,6 +106,45 @@ class Vocabulary:
             closures=index(closures),
             brands=index(brands),
         )
+
+    @classmethod
+    def from_catalogue(cls, config: Config) -> Vocabulary:
+        """Read the slot vocabulary out of the ingested catalogue.
+
+        Multi-valued slots come from ``item_facets``, not from the raw column:
+        the raw ``Material`` has 941 distinct strings because it stores
+        semicolon-separated lists, while the exploded facet has 63 real values
+        (see the notebook entry for 2026-11-17). Matching against the raw
+        strings would miss most of the catalogue.
+        """
+        from shoesearch.catalogue.db import open_catalogue
+
+        with open_catalogue(config.paths.db_path, read_only=True) as connection:
+
+            def column(name: str) -> list[str]:
+                return [
+                    row[0]
+                    for row in connection.execute(
+                        f"SELECT DISTINCT {name} FROM items WHERE {name} IS NOT NULL AND {name} != ''"  # noqa: E501, S608
+                    )
+                ]
+
+            def facet(name: str) -> list[str]:
+                return [
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT DISTINCT value FROM item_facets WHERE facet = ?", (name,)
+                    )
+                ]
+
+            return cls.from_values(
+                categories=column("category"),
+                sub_categories=column("sub_category"),
+                genders=column("gender"),
+                materials=facet("material"),
+                closures=facet("closure"),
+                brands=column("brand"),
+            )
 
 
 @dataclass

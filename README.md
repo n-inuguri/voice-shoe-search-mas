@@ -2,18 +2,81 @@
 
 A voice-driven, multimodal shoe-search assistant, built as an experiment platform for comparing a conventional NLU pipeline, a single agent and several multi-agent architectures. Local-first and open-source; Azure only for the final demo.
 
-Status: design phase (architecture draft v0.1). No code yet.
+**Status: M1 (baseline retrieval) complete.** The catalogue is ingested, both CLIP checkpoints are embedded and indexed, text-to-image and image-to-image retrieval work, the shared architecture interface is in place with V0 and V1 stubs, and S1 composed retrieval is measured. Voice, VLM enrichment and the multi-agent variants are M2 and later.
+
+## What M1 found
+
+- **Retrieval finds the right *kind* of shoe reliably.** On natural-language queries, attribute precision@10 is about 20x chance: category 1.00, gender 0.93, sub-category 0.90.
+- **It cannot single out one specific shoe, and that is the catalogue, not the retrieval.** A median of 125 shoes satisfy a four-attribute description equally well, so a perfect attribute matcher tops out at recall@50 = 0.504.
+- **Conversational refinement is therefore the mechanism, and it works.** S1 embedding composition roughly doubles both baselines on a held-out set of single-attribute changes, from a 0.26 ms vector operation and no LLM call.
+- **A fashion-tuned encoder is not yet shown to beat a generic one.** Marqo-FashionCLIP leads its matched OpenCLIP baseline on most numbers, but every confidence interval overlaps.
+
+Full numbers, including the negative results and two corrected mistakes in the evaluation itself, are in [`docs/lab-notebook.md`](docs/lab-notebook.md).
+
+## Running it
+
+Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (or any machine with a PyTorch device; the measurements here are from an M5 Pro).
+
+```bash
+uv sync
+uv run pytest          # 127 tests, no model weights or dataset needed
+uv run ruff check .
+```
+
+Everything below needs the dataset. It is **not** in this repo: [UT Zappos50K](https://vision.cs.utexas.edu/projects/finegrained/utzap50k/) is academic, non-commercial use only (see [`docs/licenses.md`](docs/licenses.md) and D14). Download `ut-zap50k-images-square.zip` and `ut-zap50k-data.zip` yourself into `data/`.
+
+```bash
+# 1. Ingest to SQLite: 50,066 items, 249,799 facet values, about 3 s
+uv run python -m shoesearch.catalogue.ingest
+
+# 2. Embed and index. About 7 min per checkpoint on an M5 Pro; --bench 512
+#    measures encode speed first, --limit N does a subset
+uv run python -m shoesearch.retrieval.embed --bench 512
+uv run python -m shoesearch.retrieval.embed
+
+# 3. See it work on real shoes: V0, V1 and S1 on a scripted conversation
+uv run python -m shoesearch.demo
+uv run python -m shoesearch.demo --variant s1 --model baseline
+```
+
+### Reproducing the measurements
+
+```bash
+# M1 go/no-go: recall@k and attribute precision, both checkpoints, both query
+# sets, against chance and the oracle ceiling. About 4 min.
+uv run python eval/recall_benchmark.py --queries 2000 --out eval/runs/m1-gonogo.json
+
+# S1 alpha sweep: tuned on a dev split, reported once on held-out. About 3 min.
+uv run python eval/alpha_sweep.py --pairs 400 --out eval/runs/s1-alpha.json
+```
+
+Both print their baselines next to every number, because none of these figures can be read without them. `eval/runs/` is gitignored.
 
 ## Where to look
 
 - `CLAUDE.md`: project brief and working rules for Claude Code sessions
 - `docs/architecture/architecture.md`: architecture, variants, evaluation design, hypotheses (diagrams in `docs/architecture/diagrams/`)
-- `docs/decisions.md`: decision log
+- `docs/decisions.md`: decision log, including what is still only proposed
 - `docs/plan.md`: milestones and deadlines
-- `docs/claude-code-kickoff.md`: the prompt to start the first build session
-- `docs/licenses.md`: dataset and model licenses (to verify)
 - `docs/lab-notebook.md`: dated findings, which feed the blog posts and the technical report
+- `docs/licenses.md`: dataset and model licenses
+- `docs/claude-code-kickoff.md`: the prompt that started the first build session
 
-## Prerequisites (for building)
+## Planned layout
 
-Apple Silicon Mac with 24 GB, uv, Ollama with qwen3:8b, Python 3.12 or newer.
+Directories appear as the milestones reach them; `web/`, `speech/` and `tracing/` are still empty or absent.
+
+```
+src/shoesearch/   catalogue/  retrieval/  speech/  agents/  llm/  api/  tracing/
+web/              minimal UI
+eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
+data/             gitignored: datasets, indexes, caches
+docs/             architecture/, decisions.md, plan.md, licenses.md, lab-notebook.md
+tests/
+```
+
+## Known gaps
+
+- The go/no-go pass bar agreed in D15 was miscalibrated: its recall target sat above what a perfect attribute matcher could score. The miss is recorded rather than quietly moved; D17 proposes the replacement.
+- V0 resets its slots on any utterance that misses a narrow refinement keyword list, which makes the baseline more brittle than a conventional pipeline really is (D18).
+- FAISS and PyTorch cannot share a process on this machine, so exact numpy search is the default (D16). Rankings are identical; the cost is 0.26 ms per search.

@@ -181,3 +181,36 @@ def test_facets_are_removed_with_their_item(dataset: tuple[Path, Path], tmp_path
             "LEFT JOIN items i ON i.item_id = f.item_id WHERE i.item_id IS NULL"
         ).fetchone()["n"]
         assert orphans == 0
+
+
+# --- the V0 slot vocabulary, read back out of the ingested catalogue --------
+
+
+def test_vocabulary_from_catalogue_uses_exploded_facets(dataset: tuple[Path, Path]) -> None:
+    """Raw Material holds semicolon-separated lists; the facet table holds values.
+
+    Matching "capped toe" against the raw string "Capped Toe;Round Toe" would
+    fail, which on the real catalogue would miss most of the shoes.
+    """
+    import dataclasses
+
+    from shoesearch.agents.v0_pipeline import Vocabulary
+    from shoesearch.config import Config
+
+    image_root, csv_path = dataset
+    db_path = csv_path.parent / "catalogue.sqlite"
+    ingest(image_root, csv_path, db_path)
+
+    config = Config(paths=dataclasses.replace(Config().paths, db_path=db_path))
+    vocabulary = Vocabulary.from_catalogue(config)
+
+    assert vocabulary.categories == {"shoes": "Shoes", "boots": "Boots", "sandals": "Sandals"} | {
+        "slippers": "Slippers"
+    }
+    assert vocabulary.sub_categories["oxfords"] == "Oxfords"
+    assert vocabulary.genders["women"] == "Women"
+    # Brand lives only in the directory path.
+    assert vocabulary.brands["frye"] == "Frye"
+    # Exploded, not the raw "Leather;Padded" string.
+    assert set(vocabulary.materials) == {"leather", "suede", "synthetic"}
+    assert set(vocabulary.closures) == {"lace up", "zipper", "slip-on"}
