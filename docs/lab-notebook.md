@@ -12,6 +12,49 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-17: S1 embedding composition works, and alpha is 3.0 not 0.5
+- Question: does `q = normalize(e_img(base) + alpha * e_txt(feedback))` (S1, D5) act on
+  spoken feedback, and what is alpha? The M1 go/no-go left ~125 shoes equally valid for
+  one description, so refinement is the mechanism the whole project rests on.
+- Setup: 400 base/target pairs mined from the catalogue, differing in exactly one
+  attribute (material, closure, toe style or sub-category), stratified 100 per slot,
+  seed 17. Feedback is that attribute phrased as a change ("but in suede"). Split 160 dev
+  / 240 held-out, stratified by slot; alpha swept on dev, reported once on held-out.
+  Both checkpoints. Numbers from `eval/runs/s1-alpha.json` (gitignored).
+- Result:
+  - **S1 roughly doubles the better baseline.** Held-out constraints@10, the fraction of
+    the top 10 satisfying the *whole* refined request: **0.115 [0.093, 0.139]** fashion
+    and **0.103 [0.082, 0.124]** generic, against image-only 0.048/0.052 and text-only
+    0.034/0.036. Both baselines sit below the lower bound of the S1 interval.
+  - **It replaces rather than adds.** new@10 (results carrying the requested attribute)
+    rises 0.14 -> 0.45; old@10 (still carrying the attribute being moved away from) falls
+    0.68 -> 0.41. A strategy that merely bolted the new attribute on would raise the first
+    without moving the second.
+  - **alpha = 3.0**, chosen on dev by both checkpoints independently. Large for something
+    called a mixing weight, and that is the modality gap: the sum is a step out of the
+    image cone, not an interpolation. At alpha >= 40 the row reproduces text-only exactly,
+    which is the check that the grid now contains the optimum.
+  - Exact-item recall@50 also improves, 0.100 image-only -> 0.142 fashion (21.6% of the
+    0.657 oracle ceiling), but it is noisy at this n and was not tuned on.
+  - **Two errors in my own first run, both corrected before the numbers above.** (1) The
+    alpha grid stopped at 3.0 while every metric was still moving, so the first sweep
+    concluded S1 did nothing. (2) Tuning on exact-item recall@10 meant tuning on ~8
+    successes across 160 dev pairs; it picked alpha=0.1, which is indistinguishable from
+    ignoring the feedback. Tuning moved to constraints@10 (1,600 item judgements, and the
+    only metric with an interior optimum). Both the change and the reason are recorded in
+    `eval/alpha_sweep.py`, since changing a tuning metric after a run is the same hazard
+    as moving a pass bar (D15).
+  - H1 again unproven: fashion leads generic on constraints@10 but the intervals overlap.
+  - Caveat: single-attribute changes in near-template phrasing. Real feedback is vaguer
+    ("less chunky", "something smarter"), and S1 has no way to act on a comparative that
+    names no attribute. That is what S2 (LLM rewrite) and the simulated shopper are for.
+    Near-synonym pairs (Leather -> Full-grain leather) are filtered out of the set, since
+    they would be satisfied by the base item itself.
+- What it means / next step: the project's central premise survives its first test --
+  spoken refinement moves retrieval toward what was asked for, from a 0.26 ms vector
+  operation and no LLM call. This is the baseline S2 and S3 now have to beat, and the
+  number V0 to V4 are measured against. Next: eval harness skeleton, then trace spans.
+
 ## 2026-11-17: M1 go/no-go, text-to-image recall@k, fashion vs generic CLIP
 - Question: can the right shoe be retrieved from a text description at a reasonable
   recall@k, and does a fashion-tuned encoder beat a generic one (H1)?

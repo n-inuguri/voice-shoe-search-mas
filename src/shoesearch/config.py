@@ -84,7 +84,13 @@ class EmbeddingConfig:
 class RetrievalConfig:
     top_k: int = 10
     recall_ks: tuple[int, ...] = (1, 5, 10, 50)
-    backend: str = "faiss"
+    #: "numpy" rather than "faiss" by default: faiss and torch cannot share a
+    #: process on this machine (D16). The faiss path is still selectable.
+    backend: str = "numpy"
+    #: Weight on the feedback text in S1 composition. 3.0 was chosen on the
+    #: dev split by ``eval/alpha_sweep.py``, independently for both
+    #: checkpoints; see the notebook entry for 2026-11-17.
+    compose_alpha: float = 3.0
 
 
 @dataclass(frozen=True)

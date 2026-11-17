@@ -61,3 +61,11 @@ recall_ks = [1, 5, 10, 50]
 # 0.82 ms against faiss's 0.56 ms with identical rankings, so the cost is 0.26 ms
 # per turn against a budget measured in seconds. See D16.
 backend = "numpy"
+
+# S1 composition: q = normalize(e_img(base) + compose_alpha * e_txt(feedback)).
+# 3.0 was picked on the dev split by eval/alpha_sweep.py, independently for
+# both checkpoints. It looks large for a "mixing weight" because it is not one:
+# the modality gap puts text and image vectors in offset cones, so the sum is a
+# step out of the image cone rather than an interpolation. Re-tune when the
+# checkpoint or the feedback phrasing changes.
+compose_alpha = 3.0
