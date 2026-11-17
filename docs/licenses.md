@@ -4,9 +4,10 @@ Verify each item against its own page before downloading or publishing anything 
 
 | Item | Type | License or terms | Source | Verified on | Notes |
 |---|---|---|---|---|---|
-| UT Zappos50K | Dataset | To verify | https://vision.cs.utexas.edu/projects/finegrained/utzap50k/ | | Check terms before a public demo or release |
-| Marqo-FashionCLIP | Model | Apache-2.0 (stated on its model page) | https://huggingface.co/Marqo/marqo-fashionCLIP | 2026-11-13 | Fine-tuned from an OpenCLIP ViT-B-16 |
-| OpenCLIP baseline weights | Model | To verify | | | Pick the exact checkpoint in M1 |
+| UT Zappos50K | Dataset | Stated: "This dataset is for academic, non-commercial use only." Both image archives are additionally marked ACADEMIC USE ONLY | https://vision.cs.utexas.edu/projects/finegrained/utzap50k/ | 2026-11-17 | Scope of use agreed in D14: local build, internal Azure demo, non-commercial write-ups. Images are never committed and are not reproduced in published write-ups |
+| Marqo-FashionCLIP | Model | Apache-2.0 (stated on its model page) | https://huggingface.co/Marqo/marqo-fashionCLIP | 2026-11-17 | Fine-tuned from open_clip `ViT-B-16` / `laion2b_s34b_b88k`, per its model card. Load as `hf-hub:Marqo/marqo-fashionCLIP`. Repo totals 3.72 GB (duplicate weights + ONNX); fetch only `open_clip_model.safetensors`, 599 MB |
+| OpenCLIP baseline weights | Model | MIT (stated on the model page) | https://huggingface.co/laion/CLIP-ViT-B-16-laion2B-s34B-b88K | 2026-11-17 | The checkpoint Marqo fine-tuned from, chosen so H1 is not confounded by the backbone (D5). 599 MB for the safetensors; the whole repo is 1.2 GB because it also ships a `.bin` |
+| open_clip (library) | Software | To verify | https://github.com/mlfoundations/open_clip | | Confirm when it is added as a dependency |
 | faster-whisper and Whisper weights | Software and model | To verify | | | |
 | Open TTS model (Kokoro or Piper) | Model | To verify | | | Also check current status of the project |
 | qwen3:8b | Model | To verify | | | |
