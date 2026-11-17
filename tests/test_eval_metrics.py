@@ -18,7 +18,7 @@ from eval.metrics import (
     reciprocal_rank,
     summarise,
 )
-from eval.query_sets import ItemAttributes, load_handwritten, render
+from eval.query_sets import ConstraintIndex, ItemAttributes, load_handwritten, render
 
 RANKED = ["a", "b", "c", "d", "e"]
 
@@ -191,11 +191,58 @@ def test_summarise_builds_a_reportable_dict() -> None:
     payload = report.as_dict()
     assert payload["recall_at"]["10"]["mean"] == pytest.approx(1.0)
     assert payload["attribute_precision_at"]["10"]["mean"] == pytest.approx(0.7)
-    assert payload["median_rank_of_target"] == 2.5
+    assert payload["median_rank_of_target_when_found"] == 2.5
 
 
 def test_summarise_without_targets_reports_no_recall() -> None:
     report = summarise(model="m", query_set="handwritten", hits={}, precisions={10: [0.9]})
     assert report.recall == {}
     assert report.mrr is None
-    assert report.as_dict()["median_rank_of_target"] is None
+    assert report.as_dict()["median_rank_of_target_when_found"] is None
+
+
+# --- baselines the headline numbers are read against ----------------------
+
+
+def constraint_index() -> ConstraintIndex:
+    catalogue = {
+        "a": item(item_id="a"),
+        "b": item(item_id="b", material=["Suede"]),
+        "c": item(item_id="c", sub_category="Heels", gender=["Women"]),
+        "d": item(item_id="d", gender=["Men"], sub_category="Oxfords"),
+    }
+    return ConstraintIndex(catalogue)
+
+
+def test_constraint_index_counts_matching_items() -> None:
+    index = constraint_index()
+    assert index.matching_size({"gender": ["Women"]}) == 3
+    assert index.matching_size({"sub_category": ["Ankle"]}) == 2
+    assert index.matching_size({"sub_category": ["Ankle"], "material": ["Suede"]}) == 1
+
+
+def test_constraint_index_intersects_across_slots_and_unions_within() -> None:
+    index = constraint_index()
+    # a, c and d default to Leather and b is Suede, so the union is all four.
+    assert index.matching_size({"material": ["Leather", "Suede"]}) == 4
+    assert index.matching_size({"material": ["Leather"], "gender": ["Men"]}) == 1
+
+
+def test_constraint_index_handles_an_impossible_query() -> None:
+    index = constraint_index()
+    assert index.matching_size({"material": ["Unobtainium"]}) == 0
+    assert index.oracle_recall_at({"material": ["Unobtainium"]}, 10) == 0.0
+
+
+def test_chance_precision_is_the_matching_share() -> None:
+    index = constraint_index()
+    assert index.chance_precision({"gender": ["Women"]}) == pytest.approx(3 / 4)
+
+
+def test_oracle_recall_caps_at_one() -> None:
+    """A perfect matcher cannot order within the set it matched."""
+    index = constraint_index()
+    # 3 items match, so the target is 1-in-3 at k=1 and certain by k=3.
+    assert index.oracle_recall_at({"gender": ["Women"]}, 1) == pytest.approx(1 / 3)
+    assert index.oracle_recall_at({"gender": ["Women"]}, 3) == 1.0
+    assert index.oracle_recall_at({"gender": ["Women"]}, 50) == 1.0

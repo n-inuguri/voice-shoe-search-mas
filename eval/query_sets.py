@@ -206,6 +206,58 @@ def load_handwritten(path: Path) -> list[Query]:
     ]
 
 
+class ConstraintIndex:
+    """How many catalogue items satisfy a query's constraints.
+
+    Needed to read any precision or recall number honestly. A query that
+    ~104 shoes satisfy equally well cannot have its one "correct" item
+    reliably ranked first, and a metric that ignores that is measuring the
+    catalogue's redundancy rather than the retrieval.
+
+    An inverted index, because the naive scan is O(queries x catalogue).
+    """
+
+    def __init__(self, attributes: dict[str, ItemAttributes]) -> None:
+        self.size = len(attributes)
+        self._postings: dict[tuple[str, str], set[str]] = {}
+        for item in attributes.values():
+            for slot in SLOT_KINDS:
+                for value in item.values_for(slot):
+                    self._postings.setdefault((slot, value.lower()), set()).add(item.item_id)
+
+    def matching(self, constraints: dict[str, list[str]]) -> set[str]:
+        """Items satisfying every stated slot (overlap within a slot)."""
+        result: set[str] | None = None
+        for slot, wanted in constraints.items():
+            union: set[str] = set()
+            for value in wanted:
+                union |= self._postings.get((slot, value.lower()), set())
+            result = union if result is None else (result & union)
+            if not result:
+                return set()
+        return result if result is not None else set()
+
+    def matching_size(self, constraints: dict[str, list[str]]) -> int:
+        return len(self.matching(constraints))
+
+    def chance_precision(self, constraints: dict[str, list[str]]) -> float:
+        """Attribute precision a random ranking would score."""
+        return self.matching_size(constraints) / self.size if self.size else 0.0
+
+    def oracle_recall_at(self, constraints: dict[str, list[str]], k: int) -> float:
+        """Exact-item recall a *perfect* attribute matcher would score.
+
+        It ranks every satisfying item above everything else, but has no way
+        to order within that set, so the target lands uniformly at random
+        among them. This is the ceiling the measured recall must be read
+        against: where the ceiling is below the pass bar, the bar is wrong.
+        """
+        matches = self.matching_size(constraints)
+        if matches == 0:
+            return 0.0
+        return min(1.0, k / matches)
+
+
 def catalogue_size(config: Config) -> int:
     with open_catalogue(config.paths.db_path, read_only=True) as connection:
         row: sqlite3.Row = connection.execute("SELECT COUNT(*) AS n FROM items").fetchone()

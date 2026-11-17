@@ -102,6 +102,15 @@ class RecallReport:
     median_rank: float | None = None
     per_slot_precision: dict[str, float] = field(default_factory=dict)
 
+    #: How deep the ranking was searched. ``median_rank`` is conditional on
+    #: the target appearing within it, so the depth has to be reported with it.
+    rank_depth: int = 0
+    targets_found: int = 0
+    #: Baselines. Without these the headline numbers cannot be read.
+    median_matching_items: float | None = None
+    chance_precision_at_10: float | None = None
+    oracle_recall: dict[int, float] = field(default_factory=dict)
+
     def as_dict(self) -> dict:
         return {
             "model": self.model,
@@ -116,8 +125,13 @@ class RecallReport:
                 for k, v in sorted(self.precision.items())
             },
             "mrr": None if self.mrr is None else self.mrr.mean,
-            "median_rank_of_target": self.median_rank,
+            "median_rank_of_target_when_found": self.median_rank,
+            "rank_search_depth": self.rank_depth,
+            "targets_found_within_depth": self.targets_found,
             "per_slot_precision_at_10": self.per_slot_precision,
+            "median_items_satisfying_the_query": self.median_matching_items,
+            "chance_precision_at_10": self.chance_precision_at_10,
+            "oracle_recall_at": {str(k): v for k, v in sorted(self.oracle_recall.items())},
         }
 
 

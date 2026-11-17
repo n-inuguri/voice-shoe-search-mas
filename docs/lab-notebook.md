@@ -12,6 +12,55 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-17: M1 go/no-go, text-to-image recall@k, fashion vs generic CLIP
+- Question: can the right shoe be retrieved from a text description at a reasonable
+  recall@k, and does a fashion-tuned encoder beat a generic one (H1)?
+- Setup: 50,066 images, both checkpoints at 512-d, fp32 on MPS, seed 17.
+  `marqo-fashionclip` (`hf-hub:Marqo/marqo-fashionCLIP`) vs the checkpoint it was tuned
+  from, `ViT-B-16 / laion2b_s34b_b88k` (D5). 2,000 templated queries (stratified by
+  category, 4 slots at the median) and 30 hand-written natural queries. Protocol per D15.
+  Encode: 50,066 images in 433 s (115 img/s) and 429 s (117 img/s), 0 failures, 98 MB
+  of vectors per model. Numbers below from `eval/runs/m1-gonogo.json` (gitignored).
+- Result:
+  - **Retrieval works, far above chance.** Attribute precision@10 is 0.207 [0.196, 0.218]
+    for generic and 0.204 [0.193, 0.215] for fashion on templated queries, against a
+    chance rate of **0.008**: about 26x. On hand-written queries, 0.647 [0.537, 0.753]
+    and 0.677 [0.580, 0.777] against chance 0.033: about 20x.
+  - **Per-slot precision@10 on natural queries** (fashion / generic): category 1.00/0.97,
+    gender 0.93/0.88, sub-category 0.90/0.85, material 0.76/0.83, toe style 0.78/0.76,
+    closure 0.70/0.69. The system finds the right *kind* of shoe reliably.
+  - **Exact-item recall is low and that is mostly the catalogue, not the retrieval.** A
+    median of **125 items satisfy a templated query's constraints equally**. A perfect
+    attribute matcher, unable to order within the set it matched, would score only 0.504
+    at k=50. Measured: 0.079 [0.068, 0.090] generic, 0.087 [0.076, 0.100] fashion, i.e.
+    about **17% of the achievable ceiling** and ~80x the 0.001 chance rate.
+  - **The D15 pass bar was miscalibrated, and the FAIL is the bar's fault.** The agreed
+    bar was recall@50 >= 0.60; the oracle ceiling is 0.504, so the bar was unreachable in
+    principle. Recorded as a miss rather than quietly moved, per D15. The 0.70 attribute
+    precision bar was also set without accounting for templated queries imposing four
+    simultaneous constraints at once.
+  - **H1 is unproven at this sample size.** Fashion leads on exact-item recall at every k
+    (0.087 vs 0.079 at 50; 0.025 vs 0.021 at 10) and on hand-written precision, but every
+    confidence interval overlaps, and on templated attribute precision the generic model
+    is marginally ahead. No meaningful difference demonstrated either way.
+  - Caveat: the two query sets are not on one scale. Hand-written constraints list
+    synonyms (Leather, Full-grain leather, Nappa, ...) and carry 2 slots at the median,
+    so they are deliberately more permissive than the templated set's 4 literal slots.
+  - **faiss and torch cannot share this process.** Building a faiss index and then loading
+    a CLIP model on MPS segfaults; `OMP: Error #15`, both ship their own libomp. These
+    numbers were produced with `SHOESEARCH_RETRIEVAL__BACKEND=numpy`. Exact search over
+    50k x 512 costs 0.82 ms against faiss's 0.56 ms, with **identical rankings**. The
+    documented workaround (`KMP_DUPLICATE_LIB_OK=TRUE`) is disclaimed as possibly
+    producing silently incorrect results, which disqualifies it here. Backend default
+    still `faiss` pending a decision.
+- What it means / next step: the go/no-go question as posed ("retrieve *the* right shoe")
+  is the wrong question for this catalogue: ~125 shoes are equally valid answers to a
+  4-attribute description, which is precisely the ambiguity conversational refinement
+  exists to resolve. On the question that can be answered, the retrieval finds the right
+  kind of shoe reliably on natural language. Recommend GO with the gate restated against
+  the oracle ceiling rather than an absolute recall, and H1 left open. Next: agree the
+  replacement bar and the retrieval backend, then composition strategy S1.
+
 ## 2026-11-17: catalogue ingested, and what UT Zappos50K actually contains
 - Question: what is in the dataset, and does it support the M1 go/no-go (D15)?
 - Setup: `ut-zap50k-images-square.zip` (sha256 `fc86768f4053…`, 137.6 MB) and
