@@ -1,0 +1,187 @@
+"""V1: a single agent with tools.
+
+One model decides what to do, calls a retrieval tool, and writes the reply.
+It is the baseline any multi-agent design has to beat.
+
+Plain Python, no orchestration framework: D13 proposes LangGraph for V1 to V4
+but is unconfirmed until the M2 spike, so M1 proves the interface without it.
+Every model call goes through the router, so the call and token counts are
+already attributable.
+
+Tool-call parsing is forgiving on purpose. Small local models wrap JSON in
+prose and in code fences, and a parser that only accepts clean JSON would
+measure the parser rather than the model. Malformed output falls back to
+treating the whole utterance as a text query, and the fallback is counted.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+from shoesearch.agents.interface import (
+    Done,
+    DoneReason,
+    Event,
+    SessionState,
+    ShowResults,
+    Speak,
+    Utterance,
+)
+from shoesearch.agents.tools import SearchTools
+from shoesearch.llm.router import ModelRouter
+
+TOOL_PROMPT = """You help a shopper find shoes. Choose one tool for this turn.
+
+Tools:
+  search_text(query: str)      - find shoes matching a description
+  search_similar(item_id: str) - find shoes that look like one already shown
+
+Conversation so far:
+{history}
+
+Items currently shown: {shown}
+Shopper just said: {utterance}
+
+Reply with only JSON, like {{"tool": "search_text", "query": "black leather boots"}}
+"""
+
+REPLY_PROMPT = """The shopper said: {utterance}
+You found {count} shoes: {summary}
+
+Reply in one short, spoken sentence. Do not invent details you were not given.
+"""
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    tool: str
+    arguments: dict[str, Any]
+    malformed: bool = False
+
+
+def parse_tool_call(text: str) -> ToolCall | None:
+    """Pull a tool call out of whatever the model produced.
+
+    Handles fenced code blocks, leading prose and trailing commentary. Returns
+    None when nothing JSON-shaped is present at all.
+    """
+    candidate = _strip_fences(text)
+    for blob in _json_candidates(candidate):
+        try:
+            parsed = json.loads(blob)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed, dict):
+            continue
+        tool = parsed.get("tool") or parsed.get("name")
+        if not isinstance(tool, str):
+            continue
+        arguments = parsed.get("arguments")
+        if not isinstance(arguments, dict):
+            arguments = {k: v for k, v in parsed.items() if k not in {"tool", "name"}}
+        return ToolCall(tool=tool, arguments=arguments)
+    return None
+
+
+def _strip_fences(text: str) -> str:
+    fenced = re.search(r"```(?:json)?\s*(.+?)```", text, re.DOTALL)
+    return fenced.group(1) if fenced else text
+
+
+def _json_candidates(text: str) -> list[str]:
+    """Every balanced ``{...}`` span, longest first."""
+    spans: list[str] = []
+    starts: list[int] = []
+    for i, char in enumerate(text):
+        if char == "{":
+            starts.append(i)
+        elif char == "}" and starts:
+            spans.append(text[starts.pop() : i + 1])
+    return sorted(spans, key=len, reverse=True)
+
+
+class V1Agent:
+    """Single agent: one tool-choice call, one reply call, per turn."""
+
+    name = "V1"
+
+    def __init__(
+        self,
+        tools: SearchTools,
+        router: ModelRouter,
+        top_k: int = 10,
+        max_turns: int = 8,
+    ) -> None:
+        self.tools = tools
+        self.router = router
+        self.top_k = top_k
+        self.max_turns = max_turns
+        self.fallbacks = 0
+
+    async def respond(self, session: SessionState, utterance: Utterance) -> AsyncIterator[Event]:
+        session.record_turn(utterance)
+
+        decision = self.router.complete(
+            TOOL_PROMPT.format(
+                history=self._history(session),
+                shown=", ".join(session.shown[-self.top_k :]) or "none",
+                utterance=utterance.text,
+            ),
+            purpose="v1_tool_choice",
+        )
+
+        call = parse_tool_call(decision.text)
+        if call is None:
+            self.fallbacks += 1
+            call = ToolCall("search_text", {"query": utterance.text}, malformed=True)
+
+        try:
+            result = self._run_tool(call, session)
+        except (KeyError, ValueError):
+            # A hallucinated item id is a tool-call error, not a crash. It is
+            # one of the failure modes V1 is in the study to exhibit.
+            self.fallbacks += 1
+            result = self.tools.search_text(utterance.text, top_k=self.top_k)
+
+        session.record_results(result.hits)
+
+        reply = self.router.complete(
+            REPLY_PROMPT.format(
+                utterance=utterance.text,
+                count=len(result),
+                summary=", ".join(result.item_ids[:5]) or "nothing",
+            ),
+            purpose="v1_reply",
+        )
+
+        # V1 speaks and shows together at the end: it has nothing to say until
+        # the reasoning is done. V2 exists to break exactly this coupling.
+        yield Speak(reply.text.strip() or "Here is what I found.")
+        yield ShowResults(hits=result.hits, strategy=f"v1_{call.tool}")
+
+        if session.turn_number >= self.max_turns:
+            yield Done(DoneReason.TURN_LIMIT)
+
+    def _run_tool(self, call: ToolCall, session: SessionState):  # noqa: ANN202
+        if call.tool == "search_similar":
+            item_id = call.arguments.get("item_id") or (session.shown[0] if session.shown else "")
+            if not item_id:
+                raise ValueError("search_similar needs an item_id")
+            return self.tools.search_similar(str(item_id), top_k=self.top_k)
+
+        if call.tool == "search_text":
+            query = call.arguments.get("query") or call.arguments.get("text") or ""
+            if not str(query).strip():
+                raise ValueError("search_text needs a query")
+            return self.tools.search_text(str(query), top_k=self.top_k)
+
+        raise ValueError(f"unknown tool {call.tool!r}")
+
+    def _history(self, session: SessionState) -> str:
+        if not session.turns[:-1]:
+            return "(nothing yet)"
+        return "\n".join(f"shopper: {turn.text}" for turn in session.turns[:-1][-4:])

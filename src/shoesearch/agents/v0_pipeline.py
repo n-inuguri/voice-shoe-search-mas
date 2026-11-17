@@ -1,0 +1,261 @@
+"""V0: the conventional NLU pipeline.
+
+Intent classification by rules, slot filling from a catalogue vocabulary, a
+fixed dialogue policy, retrieval, and templated replies. No LLM anywhere.
+
+This is the baseline the agent variants must beat. It is deliberately a
+faithful conventional pipeline rather than a straw man: brittleness on
+free-form relative feedback ("same but less chunky") should come from the
+approach, not from an implementation built to lose.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from shoesearch.agents.interface import (
+    Done,
+    DoneReason,
+    Event,
+    SessionState,
+    ShowResults,
+    Speak,
+    Utterance,
+)
+from shoesearch.agents.tools import SearchTools
+
+
+class Intent(StrEnum):
+    SEARCH = "search"
+    REFINE = "refine"
+    ACCEPT = "accept"
+    REJECT = "reject"
+    GREET = "greet"
+    UNKNOWN = "unknown"
+
+
+ACCEPT_PATTERNS = (
+    r"\b(that'?s (the one|it)|perfect|exactly|love it|i'?ll take|yes[, ]*that)\b",
+    r"\b(great|lovely),? thanks\b",
+)
+REJECT_PATTERNS = (r"\b(no|nope|not (that|those|these)|none of (them|these)|wrong)\b",)
+GREET_PATTERNS = (r"^\s*(hi|hello|hey|good (morning|afternoon|evening))\b",)
+REFINE_PATTERNS = (
+    r"\b(same but|more|less|darker|lighter|cheaper|bigger|smaller|instead|rather|like (that|the) )",
+)
+
+#: Colour words are not a Zappos metadata field, but shoppers always use them,
+#: so the pipeline passes them through to the text query.
+COLOURS = (
+    "black",
+    "white",
+    "brown",
+    "tan",
+    "beige",
+    "grey",
+    "gray",
+    "silver",
+    "gold",
+    "red",
+    "burgundy",
+    "pink",
+    "orange",
+    "yellow",
+    "green",
+    "olive",
+    "blue",
+    "navy",
+    "purple",
+    "cream",
+    "ivory",
+    "nude",
+)
+
+
+@dataclass(frozen=True)
+class Vocabulary:
+    """Slot values, lower-cased, mapped back to their catalogue spelling."""
+
+    categories: Mapping[str, str] = field(default_factory=dict)
+    sub_categories: Mapping[str, str] = field(default_factory=dict)
+    genders: Mapping[str, str] = field(default_factory=dict)
+    materials: Mapping[str, str] = field(default_factory=dict)
+    closures: Mapping[str, str] = field(default_factory=dict)
+    brands: Mapping[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_values(
+        cls,
+        categories: Iterable[str] = (),
+        sub_categories: Iterable[str] = (),
+        genders: Iterable[str] = (),
+        materials: Iterable[str] = (),
+        closures: Iterable[str] = (),
+        brands: Iterable[str] = (),
+    ) -> Vocabulary:
+        index = lambda values: {v.lower(): v for v in values if v}  # noqa: E731
+        return cls(
+            categories=index(categories),
+            sub_categories=index(sub_categories),
+            genders=index(genders),
+            materials=index(materials),
+            closures=index(closures),
+            brands=index(brands),
+        )
+
+
+@dataclass
+class Slots:
+    category: str | None = None
+    sub_category: str | None = None
+    gender: str | None = None
+    material: str | None = None
+    closure: str | None = None
+    colour: str | None = None
+
+    def filled(self) -> dict[str, str]:
+        return {k: v for k, v in vars(self).items() if v}
+
+    def is_empty(self) -> bool:
+        return not self.filled()
+
+    def merge(self, other: Slots) -> Slots:
+        """Later turns override earlier ones, but never erase them."""
+        merged = Slots(**vars(self))
+        for key, value in other.filled().items():
+            setattr(merged, key, value)
+        return merged
+
+    def as_query(self) -> str:
+        """Render slots as the text query the retrieval tools expect."""
+        parts = [
+            self.colour,
+            self.material,
+            self.closure,
+            self.sub_category or self.category,
+        ]
+        text = " ".join(p for p in parts if p)
+        if self.gender:
+            text = f"{text} for {self.gender.lower()}"
+        return text.strip()
+
+
+def classify(text: str) -> Intent:
+    """Rule-based intent classification, in priority order."""
+    lowered = text.lower().strip()
+    if not lowered:
+        return Intent.UNKNOWN
+    if _any_match(lowered, ACCEPT_PATTERNS):
+        return Intent.ACCEPT
+    if _any_match(lowered, GREET_PATTERNS) and len(lowered.split()) <= 4:
+        return Intent.GREET
+    if _any_match(lowered, REFINE_PATTERNS):
+        return Intent.REFINE
+    if _any_match(lowered, REJECT_PATTERNS):
+        return Intent.REJECT
+    return Intent.SEARCH
+
+
+def _any_match(text: str, patterns: Sequence[str]) -> bool:
+    return any(re.search(p, text) for p in patterns)
+
+
+def extract_slots(text: str, vocabulary: Vocabulary) -> Slots:
+    """Longest-match slot filling against the catalogue vocabulary."""
+    lowered = f" {re.sub(r'[^a-z0-9 ]+', ' ', text.lower())} "
+    slots = Slots()
+    for field_name, table in (
+        ("sub_category", vocabulary.sub_categories),
+        ("category", vocabulary.categories),
+        ("gender", vocabulary.genders),
+        ("material", vocabulary.materials),
+        ("closure", vocabulary.closures),
+    ):
+        match = _longest_match(lowered, table)
+        if match:
+            setattr(slots, field_name, match)
+    for colour in COLOURS:
+        if f" {colour} " in lowered:
+            slots.colour = colour
+            break
+    return slots
+
+
+def _longest_match(padded_text: str, table: Mapping[str, str]) -> str | None:
+    """Prefer 'Sneakers and Athletic Shoes' over 'Shoes'."""
+    best: str | None = None
+    for lowered in table:
+        if f" {lowered} " in padded_text and (best is None or len(lowered) > len(best)):
+            best = lowered
+    return None if best is None else table[best]
+
+
+class V0Pipeline:
+    """Intent -> slots -> policy -> retrieval -> template."""
+
+    name = "V0"
+
+    def __init__(
+        self,
+        tools: SearchTools,
+        vocabulary: Vocabulary,
+        top_k: int = 10,
+        max_turns: int = 8,
+    ) -> None:
+        self.tools = tools
+        self.vocabulary = vocabulary
+        self.top_k = top_k
+        self.max_turns = max_turns
+        self._slots: dict[str, Slots] = {}
+
+    async def respond(self, session: SessionState, utterance: Utterance) -> AsyncIterator[Event]:
+        session.record_turn(utterance)
+        intent = classify(utterance.text)
+
+        if intent is Intent.ACCEPT:
+            yield Speak("Glad that worked. Happy shopping.")
+            yield Done(DoneReason.SATISFIED)
+            return
+
+        if intent is Intent.GREET:
+            yield Speak("Hello. What kind of shoe are you looking for?")
+            return
+
+        previous = self._slots.get(session.session_id, Slots())
+        turn_slots = extract_slots(utterance.text, self.vocabulary)
+        # A fresh search replaces the picture; a refinement builds on it. This
+        # is exactly where a conventional pipeline struggles with relative
+        # feedback that names no slot at all.
+        slots = turn_slots if intent is Intent.SEARCH else previous.merge(turn_slots)
+        self._slots[session.session_id] = slots
+
+        if slots.is_empty():
+            yield Speak(self._clarify(intent))
+            if session.turn_number >= self.max_turns:
+                yield Done(DoneReason.TURN_LIMIT)
+            return
+
+        result = self.tools.search_text(slots.as_query(), top_k=self.top_k)
+        session.record_results(result.hits)
+
+        yield Speak(self._describe(slots, len(result)))
+        yield ShowResults(hits=result.hits, strategy="v0_slots")
+
+        if session.turn_number >= self.max_turns:
+            yield Done(DoneReason.TURN_LIMIT)
+
+    def _clarify(self, intent: Intent) -> str:
+        if intent is Intent.REFINE:
+            return "Could you tell me which of those to start from, and what to change?"
+        if intent is Intent.REJECT:
+            return "Understood. What should I look for instead?"
+        return "What kind of shoe are you after? A style, a colour or a material all help."
+
+    def _describe(self, slots: Slots, count: int) -> str:
+        described = slots.as_query() or "shoes"
+        if count == 0:
+            return f"I could not find anything matching {described}. Shall we try something else?"
+        return f"Here are {count} options for {described}."
