@@ -71,7 +71,12 @@ class ModelSpec:
 class EmbeddingConfig:
     batch_size: int = 64
     device: str = "auto"
-    num_workers: int = 4
+    #: Image loading runs an order of magnitude faster than the GPU forward,
+    #: so worker processes only add spawn overhead. Measured, see the notebook.
+    num_workers: int = 0
+    #: "fp32" or "fp16". fp16 is ~3.8x faster on MPS but changes the vectors,
+    #: so the reported runs use fp32 unless an equivalence check says otherwise.
+    precision: str = "fp32"
     models: dict[str, ModelSpec] = field(default_factory=dict)
 
 

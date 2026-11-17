@@ -25,8 +25,14 @@ metadata_archive = "ut-zap50k-data.zip"
 batch_size = 64
 # "auto" picks mps on Apple Silicon, else cpu.
 device = "auto"
-# Images are encoded once per model and cached by content hash.
-num_workers = 4
+# Measured on this catalogue: read+decode 1683 img/s, preprocess 2577 img/s,
+# ViT-B-16 forward on MPS 145 img/s. Loading is never the bottleneck, so
+# worker processes only add spawn cost (~22 s on a 512-image run).
+num_workers = 0
+# "fp32" or "fp16". fp16 measured 546 img/s vs 145, but it changes the
+# vectors, so reported runs stay fp32 until an equivalence check says
+# otherwise. Recorded in each index manifest.
+precision = "fp32"
 
 # The fashion-tuned model under test (H1).
 [embedding.models.fashion]
