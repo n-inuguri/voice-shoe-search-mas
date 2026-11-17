@@ -51,15 +51,23 @@ Entry template:
     numbers were produced with `SHOESEARCH_RETRIEVAL__BACKEND=numpy`. Exact search over
     50k x 512 costs 0.82 ms against faiss's 0.56 ms, with **identical rankings**. The
     documented workaround (`KMP_DUPLICATE_LIB_OK=TRUE`) is disclaimed as possibly
-    producing silently incorrect results, which disqualifies it here. Backend default
-    still `faiss` pending a decision.
+    producing silently incorrect results, which disqualifies it here. **Resolved the
+    same day: numpy is now the default (D16)** and the whole benchmark re-ran on the
+    default config with no env override, reproducing every number above exactly.
+    0.26 ms per search against a per-turn budget measured in seconds.
 - What it means / next step: the go/no-go question as posed ("retrieve *the* right shoe")
   is the wrong question for this catalogue: ~125 shoes are equally valid answers to a
   4-attribute description, which is precisely the ambiguity conversational refinement
   exists to resolve. On the question that can be answered, the retrieval finds the right
   kind of shoe reliably on natural language. Recommend GO with the gate restated against
-  the oracle ceiling rather than an absolute recall, and H1 left open. Next: agree the
-  replacement bar and the retrieval backend, then composition strategy S1.
+  the oracle ceiling rather than an absolute recall, and H1 left open.
+- Follow-up, same day: the replacement bar is written up as **D17 (proposed)** — natural-
+  language attribute precision@10 >= 0.65 as the primary number, and exact-item recall@50
+  >= 0.15 *of the oracle ceiling* as the secondary. Measured: 0.677 and **17.4% of the
+  ceiling**, so both pass. Stated plainly in the decision log and in the benchmark output:
+  this bar was set after seeing the numbers, so it is a regression floor for M2 onwards
+  and **not** an independent gate on M1. The D15 bar and its NO-GO still print above it.
+  Next: composition strategy S1.
 
 ## 2026-11-17: catalogue ingested, and what UT Zappos50K actually contains
 - Question: what is in the dataset, and does it support the M1 go/no-go (D15)?

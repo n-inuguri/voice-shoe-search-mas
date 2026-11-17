@@ -51,4 +51,13 @@ pretrained = "laion2b_s34b_b88k"
 top_k = 10
 recall_ks = [1, 5, 10, 50]
 # "faiss" (flat inner product) or "numpy" (exact matmul fallback).
-backend = "faiss"
+#
+# numpy by default, against the architecture doc, because faiss-cpu and torch
+# each link their own libomp and segfault when both are loaded in one process
+# on this machine (OMP: Error #15). Any online turn encodes a query with torch
+# and then searches, so they cannot be separated. The documented workaround is
+# disclaimed as possibly producing silently incorrect results, which is
+# disqualifying for a measurement platform. Exact search over 50k x 512 costs
+# 0.82 ms against faiss's 0.56 ms with identical rankings, so the cost is 0.26 ms
+# per turn against a budget measured in seconds. See D16.
+backend = "numpy"

@@ -20,7 +20,7 @@ Non-goals for v1: production hardening, real customer data, carts or payments, s
 | Image embeddings | One vector per shoe image | Marqo-FashionCLIP (Apache-2.0) and a plain OpenCLIP baseline, via open_clip | L2-normalised; cosine via inner product |
 | VLM enrichment | Structured attributes and a short caption for a subset (~5k shoes; a few hundred if time is short) | A small open VLM via Ollama. Qwen3-VL and Gemma 4 are candidates (verify sizes and licenses) | Benchmark speed on 50 images first. Cache by image hash. |
 | Caption embeddings | Text vectors for the captions | A small open text-embedding model (choose in M1) | A separate space from CLIP. Never compare raw scores across spaces. |
-| Indexes | Nearest-neighbour search | FAISS, flat inner product | 50k x 512 floats is about 100 MB |
+| Indexes | Nearest-neighbour search | Exact inner product over L2-normalised vectors; numpy matmul by default, FAISS flat where it can be loaded (D16) | 50k x 512 floats is about 100 MB. Exact search costs 0.82 ms, so an approximate index buys nothing at this size |
 | Speech to text | Transcribe push-to-talk audio | faster-whisper (model size from a benchmark) | Local and open-source; compare small and medium models |
 | Text to speech | Assistant voice and simulated shopper audio | An open TTS model (Kokoro or Piper: verify license and status), or macOS `say` for the first cut | |
 | Model router | One entry point for every LLM and VLM call; backend chosen by config | A thin Python module | Emits a trace span per call. Enforces spend caps on hosted backends. |

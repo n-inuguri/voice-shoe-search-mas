@@ -43,10 +43,25 @@ from eval.query_sets import (  # noqa: E402
 from shoesearch.config import Config, ModelSpec, load_config  # noqa: E402
 from shoesearch.retrieval.search import ImageIndex, TextToImageSearcher  # noqa: E402
 
-#: The bar, agreed before the numbers existed (D15).
-PASS_BAR = {
+#: The bar agreed before the numbers existed (D15). Kept, and still evaluated,
+#: because it was missed: its recall@50 target sits above what a perfect
+#: attribute matcher could score, so its FAIL says nothing about retrieval.
+#: D15 says to record that rather than move the bar, so it stays here.
+D15_PASS_BAR = {
     "attribute_precision_at_10": 0.70,
     "recall_at_50": 0.60,
+}
+
+#: The replacement (D17, proposed). Set *after* seeing the numbers, so it is a
+#: regression floor for M2 onwards, not an independent gate on M1. Recall is
+#: expressed as a fraction of the oracle ceiling, because the absolute figure
+#: measures how many near-duplicates the catalogue holds, not how well the
+#: retrieval ranks. Natural-language precision is primary: the templated set
+#: imposes four literal constraints at once and is the harder, less realistic
+#: of the two.
+D17_PASS_BAR = {
+    "handwritten_precision_at_10": 0.65,
+    "recall_at_50_as_fraction_of_ceiling": 0.15,
 }
 
 HANDWRITTEN_PATH = Path(__file__).resolve().parent / "handwritten_queries.json"
@@ -139,7 +154,7 @@ def evaluate(
 
 
 def verdict(reports: list[RecallReport], fashion_label: str, baseline_label: str) -> dict:
-    """Apply the D15 bar. Stated plainly, pass or fail."""
+    """Apply both bars: D15 as the recorded miss, D17 as the replacement."""
 
     def find(label: str, query_set: str) -> RecallReport | None:
         return next((r for r in reports if r.model == label and r.query_set == query_set), None)
@@ -152,39 +167,69 @@ def verdict(reports: list[RecallReport], fashion_label: str, baseline_label: str
 
     precision = fashion.precision.get(10)
     recall50 = fashion.recall.get(50)
-    checks = {
+    beats_baseline = (
+        fashion.recall.get(10) is not None
+        and baseline.recall.get(10) is not None
+        and fashion.recall[10].mean > baseline.recall[10].mean
+    )
+
+    d15_checks = {
         "attribute_precision_at_10_ge_0.70": (
-            precision is not None and precision.mean >= PASS_BAR["attribute_precision_at_10"]
+            precision is not None and precision.mean >= D15_PASS_BAR["attribute_precision_at_10"]
         ),
         "recall_at_50_ge_0.60": (
-            recall50 is not None and recall50.mean >= PASS_BAR["recall_at_50"]
+            recall50 is not None and recall50.mean >= D15_PASS_BAR["recall_at_50"]
         ),
-        "fashion_beats_baseline_recall_at_10": (
-            fashion.recall.get(10) is not None
-            and baseline.recall.get(10) is not None
-            and fashion.recall[10].mean > baseline.recall[10].mean
-        ),
+        "fashion_beats_baseline_recall_at_10": beats_baseline,
     }
     if fashion_hand is not None and fashion_hand.precision.get(10) is not None:
-        checks["handwritten_precision_at_10_ge_0.70"] = (
-            fashion_hand.precision[10].mean >= PASS_BAR["attribute_precision_at_10"]
+        d15_checks["handwritten_precision_at_10_ge_0.70"] = (
+            fashion_hand.precision[10].mean >= D15_PASS_BAR["attribute_precision_at_10"]
         )
+
+    # Was the D15 bar even reachable? A pass mark above what a perfect attribute
+    # matcher could score is a broken bar, not a failed system.
+    ceiling_50 = fashion.oracle_recall.get(50)
+    bar_above_ceiling = ceiling_50 is not None and D15_PASS_BAR["recall_at_50"] > ceiling_50
+
+    # D17 divides the ceiling out, so the number reflects the ranking rather
+    # than how many near-duplicates happen to satisfy the query.
+    ceiling_fraction = None
+    if recall50 is not None and ceiling_50:
+        ceiling_fraction = recall50.mean / ceiling_50
+
+    hand_precision = None if fashion_hand is None else fashion_hand.precision.get(10)
+    d17_checks = {
+        "handwritten_precision_at_10_ge_0.65": (
+            hand_precision is not None
+            and hand_precision.mean >= D17_PASS_BAR["handwritten_precision_at_10"]
+        ),
+        "recall_at_50_ge_0.15_of_ceiling": (
+            ceiling_fraction is not None
+            and ceiling_fraction >= D17_PASS_BAR["recall_at_50_as_fraction_of_ceiling"]
+        ),
+    }
 
     intervals_overlap = None
     if fashion.recall.get(10) and baseline.recall.get(10):
         intervals_overlap = fashion.recall[10].low <= baseline.recall[10].high
 
-    # Was the bar even reachable? A pass mark above what a perfect attribute
-    # matcher could score is a broken bar, not a failed system.
-    ceiling_50 = fashion.oracle_recall.get(50)
-    bar_above_ceiling = ceiling_50 is not None and PASS_BAR["recall_at_50"] > ceiling_50
-
     return {
-        "checks": checks,
-        "passed": all(checks.values()),
+        "d15": {
+            "checks": d15_checks,
+            "passed": all(d15_checks.values()),
+            "oracle_recall_at_50": ceiling_50,
+            "recall_bar_exceeds_oracle_ceiling": bar_above_ceiling,
+        },
+        "d17": {
+            "checks": d17_checks,
+            "passed": all(d17_checks.values()),
+            "recall_at_50_as_fraction_of_ceiling": ceiling_fraction,
+            "status": "proposed; set after the numbers, so a regression floor, not a gate",
+        },
+        # H1 is reported, never gated (D17).
+        "h1_fashion_beats_baseline_recall_at_10": beats_baseline,
         "fashion_vs_baseline_intervals_overlap_at_10": intervals_overlap,
-        "oracle_recall_at_50": ceiling_50,
-        "recall_bar_exceeds_oracle_ceiling": bar_above_ceiling,
     }
 
 
@@ -244,20 +289,37 @@ def main(argv: list[str] | None = None) -> int:
         config.embedding.models["fashion"].label,
         config.embedding.models["baseline"].label,
     )
-    print("\n--- D15 go/no-go ---")
-    for check, passed in outcome.get("checks", {}).items():
+    d15 = outcome.get("d15", {})
+    d17 = outcome.get("d17", {})
+
+    print("\n--- D15, the bar fixed before the numbers (recorded miss) ---")
+    for check, passed in d15.get("checks", {}).items():
         print(f"  {'PASS' if passed else 'FAIL'}  {check}")
-    print(f"  verdict: {'GO' if outcome.get('passed') else 'NO-GO'}")
-    if outcome.get("fashion_vs_baseline_intervals_overlap_at_10"):
-        print("  note: the two models' recall@10 intervals overlap; treat the gap as unproven")
-    if outcome.get("recall_bar_exceeds_oracle_ceiling"):
+    print(f"  verdict: {'GO' if d15.get('passed') else 'NO-GO'}")
+    if d15.get("recall_bar_exceeds_oracle_ceiling"):
         print(
-            f"  WARNING: the recall@50 bar of {PASS_BAR['recall_at_50']:.2f} is above the"
-            f" {outcome['oracle_recall_at_50']:.3f} a perfect attribute matcher could score."
+            f"  WARNING: the recall@50 bar of {D15_PASS_BAR['recall_at_50']:.2f} is above the"
+            f" {d15['oracle_recall_at_50']:.3f} a perfect attribute matcher could score."
             "\n           The bar is unreachable in principle, so this FAIL says nothing"
-            " about retrieval.\n           Do not move it silently (D15): report the miss"
-            " and agree a replacement."
+            " about retrieval.\n           Left standing rather than moved silently (D15);"
+            " D17 below is the proposed replacement."
         )
+
+    print("\n--- D17, the proposed replacement (regression floor, not a gate) ---")
+    for check, passed in d17.get("checks", {}).items():
+        print(f"  {'PASS' if passed else 'FAIL'}  {check}")
+    fraction = d17.get("recall_at_50_as_fraction_of_ceiling")
+    if fraction is not None:
+        print(f"  recall@50 is {fraction:.1%} of the oracle ceiling")
+    print(f"  verdict: {'PASS' if d17.get('passed') else 'FAIL'}  ({d17.get('status', '')})")
+
+    print("\n--- H1, reported not gated ---")
+    print(
+        "  fashion ahead of the baseline on recall@10: "
+        f"{outcome.get('h1_fashion_beats_baseline_recall_at_10')}"
+    )
+    if outcome.get("fashion_vs_baseline_intervals_overlap_at_10"):
+        print("  but the two models' recall@10 intervals overlap, so the gap is unproven")
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
