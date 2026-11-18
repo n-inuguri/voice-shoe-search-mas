@@ -50,25 +50,42 @@ docs/             architecture/, decisions.md, plan.md, licenses.md, lab-noteboo
 tests/
 ```
 
-## Current milestone: M1, due Fri 2026-11-20
+## Previous milestone: M1, complete 2026-11-18 (due Fri 2026-11-20)
 
-Time is tight (about three working days of part-time effort), so M1 is split into must-haves and stretch items. Do the must-haves in order.
+All six must-haves and all three stretch items done. **Go/no-go verdict: GO**, against the D17 bar.
+Headline: retrieval finds the right *kind* of shoe reliably (natural-language attribute precision@10
+~20x chance) but cannot single out one shoe, because ~125 satisfy any four-attribute description
+equally. S1 composition roughly doubles both baselines, so refinement is the mechanism, not a
+feature. Full numbers in `docs/lab-notebook.md`; decisions D14 to D19 in `docs/decisions.md`.
+
+Carried into M2 from M1:
+- Warm the CLIP text encoder at startup. The first search of a process costs 5,136 ms against
+  7-8 ms thereafter, which would distort every first-turn latency measurement.
+- V1 still runs a literal fake LLM, and the shopper is still scripted, so no V0-versus-V1 number
+  means anything about agents yet. Both caveats print with the harness output.
+
+## Current milestone: M2, due Fri 2026-11-27
+
+Voice and a real baseline. A spoken session works end to end and its latency is measured.
 
 Must:
-- [ ] Repo scaffold: uv project, pytest, config via env or TOML
-- [ ] Download UT Zappos50K (check the license first; ask before downloading over 1 GB) and ingest to SQLite
-- [ ] Embedding job with OpenCLIP and Marqo-FashionCLIP; build FAISS indexes. Measure encode speed on Apple Silicon and embed a 10k-shoe subset first (a few hundred shoes is enough for the go/no-go if time is tight); embed all 50k only if the speed allows
-- [ ] Retrieval: text to image and image to image
-- [ ] Architecture interface plus V0 and V1 stubs (a fake LLM is fine)
-- [ ] First lab-notebook entry: text-to-image recall@k, generic versus fashion CLIP
+- [ ] Confirm or drop D13 in a half-day spike before building on it: LangGraph version, license,
+      Ollama streaming, tracing hooks. Measure framework overhead against the M1 span baseline
+- [ ] faster-whisper STT and an open TTS voice (check both licenses, record in `docs/licenses.md`,
+      ask before downloading over 1 GB)
+- [ ] V1 end to end with push-to-talk and a minimal UI, every model call through the router
+- [ ] Warm the encoder at startup, and show the cold start gone in a trace
+- [ ] LLM shopper simulator v1, a different model family from the system's own (D8), behind the
+      existing `Shopper` protocol
+- [ ] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
+- [ ] Lab-notebook entries as results land
 
-Stretch (may slip into early M2):
-- [ ] Composition strategy S1
-- [ ] Eval harness skeleton: target sampler, scripted shopper, success@k and turns, run store
-- [ ] Trace spans
+Stretch:
+- [ ] VLM enrichment as an overnight job on a ~5k subset
+- [ ] Retrieval strategy S2 (LLM rewrite), the comparison S1 now has a number to beat
 
-M1 is the go/no-go check: can the right shoe be retrieved from text descriptions at a reasonable recall@k?
+**Blog 1** is an M2 deliverable.
 
-Out of scope for M1: voice, VLM enrichment, multi-agent variants, Azure.
+Out of scope for M2: multi-agent variants (V2 to V4), Azure deployment.
 
 If behind schedule, the cut order is in `docs/plan.md` ("Effort check"). Never cut: V0, V1, one multi-agent variant, the eval harness and the lab notebook.
