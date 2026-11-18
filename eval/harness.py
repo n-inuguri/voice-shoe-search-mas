@@ -46,6 +46,7 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
+from shoesearch.tracing import NullTracer, SpanKind, Tracer
 
 #: Session length cap, from the protocol.
 MAX_TURNS = 8
@@ -134,6 +135,7 @@ async def run_session(
     seed: int = 17,
     max_turns: int = MAX_TURNS,
     session_id: str | None = None,
+    tracer: Tracer | None = None,
 ) -> SessionResult:
     """Drive one conversation to success, to Done, or to the turn limit."""
     name = getattr(architecture, "name", type(architecture).__name__)
@@ -156,60 +158,70 @@ async def run_session(
 
     state = SessionState(session_id=result.session_id)
     utterance = shopper.opening()
+    tracer = tracer or NullTracer()
 
-    for turn in range(1, max_turns + 1):
-        record = TurnRecord(turn=turn, utterance=utterance)
-        started = time.perf_counter()
-        first_seen = False
-        finished: DoneReason | None = None
+    # The session span is the root; every turn, model call and tool call
+    # hangs off it, which is what makes the overhead subtraction possible.
+    with tracer.span(
+        "session",
+        SpanKind.SESSION,
+        **{"session.architecture": name, "session.target": shopper.target_id},
+    ):
+        for turn in range(1, max_turns + 1):
+            record = TurnRecord(turn=turn, utterance=utterance)
+            started = time.perf_counter()
+            first_seen = False
+            finished: DoneReason | None = None
 
-        async for event in architecture.respond(state, Utterance(text=utterance)):
-            if not first_seen:
-                record.time_to_first_event = time.perf_counter() - started
-                first_seen = True
-            if isinstance(event, Speak):
-                record.spoken.append(event.text)
-            elif isinstance(event, ShowResults):
-                record.time_to_results = time.perf_counter() - started
-                record.shown = [hit.item_id for hit in event.hits]
-                record.strategy = event.strategy
-            elif isinstance(event, Done):
-                finished = event.reason
+            with tracer.span("turn", SpanKind.TURN, **{"turn.number": turn}) as turn_span:
+                async for event in architecture.respond(state, Utterance(text=utterance)):
+                    if not first_seen:
+                        record.time_to_first_event = time.perf_counter() - started
+                        first_seen = True
+                    if isinstance(event, Speak):
+                        record.spoken.append(event.text)
+                    elif isinstance(event, ShowResults):
+                        record.time_to_results = time.perf_counter() - started
+                        record.shown = [hit.item_id for hit in event.hits]
+                        record.strategy = event.strategy
+                    elif isinstance(event, Done):
+                        finished = event.reason
+                turn_span.set(**{"turn.results": len(record.shown)})
 
-        if record.shown:
-            for position, item_id in enumerate(record.shown, start=1):
-                if item_id == shopper.target_id:
-                    record.target_rank = position
-                    break
-            for k in SUCCESS_KS:
-                if k not in result.first_hit_turn and shopper.target_id in record.shown[:k]:
-                    result.first_hit_turn[k] = turn
-                # `constraints` must be non-empty: satisfies_all({}) is
-                # vacuously true and would hand every session a free win.
-                if (
-                    constraints
-                    and k not in result.first_satisfied_turn
-                    and any(
-                        item_id in attributes and attributes[item_id].satisfies_all(constraints)
-                        for item_id in record.shown[:k]
-                    )
-                ):
-                    result.first_satisfied_turn[k] = turn
+            if record.shown:
+                for position, item_id in enumerate(record.shown, start=1):
+                    if item_id == shopper.target_id:
+                        record.target_rank = position
+                        break
+                for k in SUCCESS_KS:
+                    if k not in result.first_hit_turn and shopper.target_id in record.shown[:k]:
+                        result.first_hit_turn[k] = turn
+                    # `constraints` must be non-empty: satisfies_all({}) is
+                    # vacuously true and would hand every session a free win.
+                    if (
+                        constraints
+                        and k not in result.first_satisfied_turn
+                        and any(
+                            item_id in attributes and attributes[item_id].satisfies_all(constraints)
+                            for item_id in record.shown[:k]
+                        )
+                    ):
+                        result.first_satisfied_turn[k] = turn
 
-        result.turns.append(record)
+            result.turns.append(record)
 
-        if finished is not None:
-            result.done_reason = str(finished)
-            break
+            if finished is not None:
+                result.done_reason = str(finished)
+                break
 
-        reply = shopper.react(record.shown, attributes)
-        if reply is None:
-            gave_up = getattr(shopper, "gave_up", False)
-            result.done_reason = str(DoneReason.ABANDONED if gave_up else DoneReason.SATISFIED)
-            break
-        utterance = reply
-    else:
-        result.done_reason = str(DoneReason.TURN_LIMIT)
+            reply = shopper.react(record.shown, attributes)
+            if reply is None:
+                gave_up = getattr(shopper, "gave_up", False)
+                result.done_reason = str(DoneReason.ABANDONED if gave_up else DoneReason.SATISFIED)
+                break
+            utterance = reply
+        else:
+            result.done_reason = str(DoneReason.TURN_LIMIT)
 
     router = getattr(architecture, "router", None)
     if router is not None:

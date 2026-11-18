@@ -17,6 +17,7 @@ from shoesearch.retrieval.search import (
     TextToImageSearcher,
     fetch_items,
 )
+from shoesearch.tracing import NullTracer, SpanKind, Tracer
 
 
 @runtime_checkable
@@ -39,21 +40,43 @@ class SearchTools(Protocol):
 class CatalogueTools:
     """The real implementation, over a loaded index and the SQLite store."""
 
-    def __init__(self, index: ImageIndex, searcher: TextToImageSearcher, config: Config) -> None:
+    def __init__(
+        self,
+        index: ImageIndex,
+        searcher: TextToImageSearcher,
+        config: Config,
+        tracer: Tracer | None = None,
+    ) -> None:
         self.index = index
         self.searcher = searcher
         self.config = config
+        #: One span per tool call (D10). Retrieval is sub-millisecond, so
+        #: these spans mostly serve to prove it is not the slow part.
+        self.tracer: Tracer = tracer or NullTracer()
 
     @classmethod
-    def for_model(cls, config: Config, spec: ModelSpec) -> CatalogueTools:
+    def for_model(
+        cls, config: Config, spec: ModelSpec, tracer: Tracer | None = None
+    ) -> CatalogueTools:
         index = ImageIndex.for_model(config, spec)
-        return cls(index, TextToImageSearcher(index, spec, config), config)
+        return cls(index, TextToImageSearcher(index, spec, config), config, tracer=tracer)
 
     def search_text(self, text: str, top_k: int = 10, exclude: Sequence[str] = ()) -> SearchResult:
-        return self.searcher.search(text, top_k=top_k, exclude=exclude)
+        with self.tracer.span("tool.search_text", SpanKind.TOOL, **{"tool.top_k": top_k}) as span:
+            result = self.searcher.search(text, top_k=top_k, exclude=exclude)
+            span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
+            return result
 
     def search_similar(self, item_id: str, top_k: int = 10) -> SearchResult:
-        return self.index.search_similar(item_id, top_k=top_k)
+        with self.tracer.span(
+            "tool.search_similar", SpanKind.TOOL, **{"tool.top_k": top_k}
+        ) as span:
+            result = self.index.search_similar(item_id, top_k=top_k)
+            span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
+            return result
 
     def get_item_details(self, item_ids: Sequence[str]) -> dict[str, dict]:
-        return fetch_items(self.config, item_ids)
+        with self.tracer.span(
+            "tool.get_item_details", SpanKind.TOOL, **{"tool.items": len(item_ids)}
+        ):
+            return fetch_items(self.config, item_ids)

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import statistics
 import sys
 from pathlib import Path
 
@@ -43,16 +44,18 @@ from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
 from shoesearch.config import load_config  # noqa: E402
 from shoesearch.demo import fake_handler  # noqa: E402
 from shoesearch.llm.router import ModelRouter  # noqa: E402
+from shoesearch.tracing import Tracer  # noqa: E402
 
 TARGETS_PATH = _ROOT / "eval" / "targets.json"
 
 
-def build_architecture(name: str, tools, vocabulary, config):  # noqa: ANN001, ANN201
+def build_architecture(name: str, tools, vocabulary, config, tracer=None):  # noqa: ANN001, ANN201
     """A fresh instance per session: carried state would leak between targets."""
     if name == "V0":
         return V0Pipeline(tools, vocabulary, top_k=config.retrieval.top_k)
     if name == "V1":
-        return V1Agent(tools, ModelRouter.with_fake(handler=fake_handler), config.retrieval.top_k)
+        router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
+        return V1Agent(tools, router, config.retrieval.top_k)
     raise ValueError(f"unknown architecture {name!r}")
 
 
@@ -64,6 +67,7 @@ async def run_all(
     config,  # noqa: ANN001
     attributes: dict,
     seeds: int,
+    traces: list[Tracer] | None = None,
 ) -> dict[str, list[SessionResult]]:
     sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
     total = len(names) * len(targets) * seeds
@@ -73,7 +77,11 @@ async def run_all(
         for target in targets:
             for seed_offset in range(seeds):
                 seed = config.seed + seed_offset
-                architecture = build_architecture(name, tools, vocabulary, config)
+                # One tracer per session, shared by the router, the tools and
+                # the turn loop so the spans form one tree (D10).
+                tracer = Tracer()
+                tools.tracer = tracer
+                architecture = build_architecture(name, tools, vocabulary, config, tracer)
                 shopper = ScriptedShopper(target=target, seed=seed)
                 sessions[name].append(
                     await run_session(
@@ -82,8 +90,11 @@ async def run_all(
                         attributes,
                         target_band=target.band,
                         seed=seed,
+                        tracer=tracer,
                     )
                 )
+                if traces is not None:
+                    traces.append(tracer)
                 done += 1
                 if done % 25 == 0 or done == total:
                     print(f"    {done}/{total} sessions", flush=True)
@@ -127,8 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     vocabulary = Vocabulary.from_catalogue(config)
     names = [n.strip() for n in args.variants.split(",") if n.strip()]
 
+    traces: list[Tracer] = []
     sessions = asyncio.run(
-        run_all(names, chosen, tools, vocabulary, config, attributes, args.seeds)
+        run_all(names, chosen, tools, vocabulary, config, attributes, args.seeds, traces)
     )
 
     print("\n--- results (scripted shopper: a floor, not evidence about agents) ---")
@@ -146,6 +158,37 @@ def main(argv: list[str] | None = None) -> int:
         "\n    - success means the target entered the top k at any turn, max"
         f" {MAX_TURNS} turns"
     )
+
+    # Latency attribution (D10). Overhead is the turn time that was neither a
+    # model call nor a tool call, i.e. what orchestration itself cost.
+    print("\n--- where the time went (per session, median) ---")
+    for name in names:
+        rollups = [
+            t.rollup()
+            for t in traces
+            if t.spans and t.spans[0].attributes.get("session.architecture") == name
+        ]
+        if not rollups:
+            continue
+
+        def median(key: str, rows: list[dict] = rollups) -> float:
+            return statistics.median(row[key] for row in rows)
+
+        print(
+            f"  {name}: wall {median('wall_time_s') * 1000:.1f} ms"
+            f"   model {median('model_time_s') * 1000:.1f} ms"
+            f"   tools {median('tool_time_s') * 1000:.1f} ms"
+            f"   overhead {median('overhead_s') * 1000:.1f} ms"
+            f"   ({median('spans'):.0f} spans)"
+        )
+    if traces:
+        trace_path = _ROOT / "eval" / "runs" / f"traces-{args.split}.jsonl"
+        trace_path.unlink(missing_ok=True)
+        for tracer in traces:
+            tracer.to_jsonl(trace_path)
+        print(f"  {sum(len(t.spans) for t in traces)} spans written to {trace_path.name}")
+        print("\n  one example trace:")
+        print("\n".join("    " + line for line in traces[-1].tree().split("\n")))
 
     out = args.out or (_ROOT / "eval" / "runs" / f"harness-{args.split}.json")
     save_run(

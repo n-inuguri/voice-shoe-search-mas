@@ -1,0 +1,225 @@
+"""Spans: the timed, nested record of what a turn actually did.
+
+A span is one unit of work with a name, a start and end, attributes, and a
+**parent**. The nesting is the point. A flat log says a turn took 8.4 s; a
+tree says 8.0 s of that was two model calls, retrieval cost under a
+millisecond, and the remainder is orchestration overhead:
+
+    turn
+    |- intent.classify              0.01 s
+    |- llm.call  purpose=tool_choice 3.1 s  tokens=412
+    |- tool.search_text             0.9 ms
+    `- llm.call  purpose=reply       4.9 s  tokens=388
+
+That subtraction -- the turn span minus the sum of its children -- is the
+framework-overhead measurement CLAUDE.md asks for, and it is what the D13
+LangGraph spike needs on its first day. H3 (time to first response) and H6
+(success per second and per unit of compute) both rest on it too.
+
+**Parents are explicit, not inferred from context.** The obvious approach is
+`contextvars`, which OpenTelemetry uses. It misattributes across async
+generators: a generator resumed from somewhere else sees the consumer's
+context, and ``Architecture.respond()`` is an async generator. Latency
+attribution is a headline result, so it does not rest on that. The tracer
+keeps its own stack instead, which is safe because a session is driven by one
+task at a time and Ollama answers one request at a time anyway (D19).
+
+Attribute names follow OpenTelemetry's GenAI semantic conventions so the
+export in ``otel.py`` is a rename-free mapping.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+
+class SpanKind(StrEnum):
+    """What produced the span. D10: one span per agent, tool and model call."""
+
+    SESSION = "session"
+    TURN = "turn"
+    AGENT = "agent"
+    TOOL = "tool"
+    MODEL = "model"
+    INTERNAL = "internal"
+
+
+@dataclass
+class Span:
+    """One timed unit of work."""
+
+    name: str
+    kind: SpanKind
+    span_id: str
+    trace_id: str
+    parent_id: str | None = None
+    start_time: float = 0.0
+    end_time: float | None = None
+    attributes: dict[str, Any] = field(default_factory=dict)
+    #: "ok" until something raises inside the span.
+    status: str = "ok"
+    error: str | None = None
+
+    @property
+    def duration_s(self) -> float:
+        if self.end_time is None:
+            return 0.0
+        return self.end_time - self.start_time
+
+    def set(self, **attributes: Any) -> Span:
+        """Attach attributes after the span has opened, e.g. token counts."""
+        self.attributes.update(attributes)
+        return self
+
+    def as_dict(self) -> dict:
+        payload = asdict(self)
+        payload["kind"] = str(self.kind)
+        payload["duration_s"] = self.duration_s
+        return payload
+
+
+class Tracer:
+    """Collects spans for one session, with an explicit parent stack.
+
+    Not thread-safe by design: one session is driven by one task, and making
+    it thread-safe would mean the implicit context propagation this exists to
+    avoid. Use one tracer per session.
+    """
+
+    def __init__(self, trace_id: str | None = None, clock: Any = time.perf_counter) -> None:
+        self.trace_id = trace_id or uuid.uuid4().hex
+        self.spans: list[Span] = []
+        self._stack: list[Span] = []
+        self._clock = clock
+
+    @property
+    def current(self) -> Span | None:
+        return self._stack[-1] if self._stack else None
+
+    @contextmanager
+    def span(
+        self, name: str, kind: SpanKind = SpanKind.INTERNAL, **attributes: Any
+    ) -> Iterator[Span]:
+        """Open a span as a child of whatever is currently open."""
+        span = Span(
+            name=name,
+            kind=kind,
+            span_id=uuid.uuid4().hex[:16],
+            trace_id=self.trace_id,
+            parent_id=self.current.span_id if self.current else None,
+            start_time=self._clock(),
+            attributes=dict(attributes),
+        )
+        self.spans.append(span)
+        self._stack.append(span)
+        try:
+            yield span
+        except Exception as exc:
+            # Record the failure on the span, then let it propagate. A tracer
+            # that swallowed exceptions would change the behaviour it measures.
+            span.status = "error"
+            span.error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            span.end_time = self._clock()
+            self._stack.pop()
+
+    # --- reading the trace back ------------------------------------------
+
+    def children_of(self, span: Span) -> list[Span]:
+        return [s for s in self.spans if s.parent_id == span.span_id]
+
+    def roots(self) -> list[Span]:
+        return [s for s in self.spans if s.parent_id is None]
+
+    def of_kind(self, kind: SpanKind) -> list[Span]:
+        return [s for s in self.spans if s.kind is kind]
+
+    def total_time(self, kind: SpanKind) -> float:
+        return sum(s.duration_s for s in self.of_kind(kind))
+
+    def self_time(self, span: Span) -> float:
+        """A span's own time: its duration minus its direct children's.
+
+        This is the framework-overhead number. On a turn span it is everything
+        the orchestration did that was not a model or tool call.
+        """
+        return max(0.0, span.duration_s - sum(c.duration_s for c in self.children_of(span)))
+
+    def rollup(self) -> dict:
+        """Per-session totals, as the harness and run store record them."""
+        turns = self.of_kind(SpanKind.TURN)
+        model_spans = self.of_kind(SpanKind.MODEL)
+        wall = sum(s.duration_s for s in self.roots())
+        model_time = self.total_time(SpanKind.MODEL)
+        tool_time = self.total_time(SpanKind.TOOL)
+        return {
+            "trace_id": self.trace_id,
+            "spans": len(self.spans),
+            "turns": len(turns),
+            "wall_time_s": wall,
+            "model_time_s": model_time,
+            "tool_time_s": tool_time,
+            # What the orchestration itself cost, model and tool time removed.
+            "overhead_s": max(0.0, wall - model_time - tool_time),
+            "model_calls": len(model_spans),
+            "model_tokens": sum(
+                int(s.attributes.get("gen_ai.usage.input_tokens", 0))
+                + int(s.attributes.get("gen_ai.usage.output_tokens", 0))
+                for s in model_spans
+            ),
+            "errors": sum(1 for s in self.spans if s.status == "error"),
+        }
+
+    def to_jsonl(self, path: Path) -> Path:
+        """Append this trace's spans to a JSONL file. No OTel involved."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            for span in self.spans:
+                handle.write(json.dumps(span.as_dict()) + "\n")
+        return path
+
+    def tree(self) -> str:
+        """The trace as an indented tree, for reading in a terminal."""
+        lines: list[str] = []
+
+        def walk(span: Span, depth: int) -> None:
+            attrs = ""
+            if span.kind is SpanKind.MODEL:
+                tokens = int(span.attributes.get("gen_ai.usage.input_tokens", 0)) + int(
+                    span.attributes.get("gen_ai.usage.output_tokens", 0)
+                )
+                purpose = span.attributes.get("gen_ai.operation.name", "")
+                attrs = f"  purpose={purpose} tokens={tokens}"
+            marker = " [error]" if span.status == "error" else ""
+            lines.append(
+                f"{'  ' * depth}{span.name:<34}{span.duration_s * 1000:>9.1f} ms{attrs}{marker}"
+            )
+            for child in self.children_of(span):
+                walk(child, depth + 1)
+
+        for root in self.roots():
+            walk(root, 0)
+        return "\n".join(lines)
+
+
+class NullTracer(Tracer):
+    """A tracer that records nothing, for callers that do not want a trace.
+
+    Subclasses rather than duplicating the interface, so an untraced run
+    cannot drift from a traced one.
+    """
+
+    @contextmanager
+    def span(
+        self, name: str, kind: SpanKind = SpanKind.INTERNAL, **attributes: Any
+    ) -> Iterator[Span]:
+        yield Span(name=name, kind=kind, span_id="", trace_id="", start_time=0.0, end_time=0.0)

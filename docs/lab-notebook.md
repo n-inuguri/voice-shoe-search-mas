@@ -12,6 +12,36 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-18: trace spans, and a 5-second cold start they found immediately
+- Question: can a turn's latency be attributed to model calls, tool calls and
+  orchestration separately (D10)? That subtraction is what CLAUDE.md asks for, what H3
+  and H6 rest on, and what the D13 LangGraph spike needs on its first day.
+- Setup: own `Span`/`Tracer` in `src/shoesearch/tracing/`, explicit parent stack,
+  JSONL sink, OpenTelemetry 1.45.2 export as an optional sink (D19). Instrumented the
+  model router, the shared retrieval tools and the harness turn loop. 182 tests.
+- Result:
+  - **Attribution works.** Harness, dev split, median per session: V1 wall 18.4 ms =
+    tools 18.1 ms + model 0.1 ms + overhead 0.2 ms, over 13 spans. The model term is
+    near zero only because M1's LLM is fake; the shape is what matters, and with a real
+    model the same subtraction gives framework overhead directly.
+  - **The trace found a 5-second cold start within minutes of existing.** The first
+    `tool.search_text` of a process takes **5,136 ms**; every later one takes **7-8 ms**.
+    The cause is the lazily-loaded CLIP text encoder (`cached_property` on
+    `TextToImageSearcher`), not retrieval: the index itself loads in 16.9 ms. A 640x
+    difference that no aggregate would have shown, because it is one call in a hundred.
+  - **This matters for the latency budget.** architecture.md targets a results grid
+    within about 8 s. A cold start spends 5 s of that before any model call runs, so the
+    encoder must be warmed at startup rather than on the shopper's first utterance.
+    Logged as work for M2, when the real latency targets get calibrated.
+  - Parents are explicit rather than taken from `contextvars` (D19). `respond()` is an
+    async generator, and a generator resumed from elsewhere sees the consumer's context,
+    so OTel-style implicit propagation could misparent exactly the spans the latency
+    results depend on. The OTel export replays the recorded tree instead, and a test
+    asserts the exported parents match the recorded ones.
+- What it means / next step: M1 is complete, stretch included. The cold-start fix and
+  the LLM shopper are the first two M2 items; both now have a measurement to show they
+  worked. Next: warm the encoder, then the M2 LLM shopper.
+
 ## 2026-11-18: M1 GO on the agreed bar, and D18 was worth 6x at k=1
 - Question: with D17 agreed as the gate and D18 fixed, what does the benchmark actually
   print, and how much did the baseline change?

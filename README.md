@@ -2,7 +2,7 @@
 
 A voice-driven, multimodal shoe-search assistant, built as an experiment platform for comparing a conventional NLU pipeline, a single agent and several multi-agent architectures. Local-first and open-source; Azure only for the final demo.
 
-**Status: M1 (baseline retrieval) complete, including its stretch items.** The catalogue is ingested, both CLIP checkpoints are embedded and indexed, text-to-image and image-to-image retrieval work, the shared architecture interface is in place with V0 and V1 stubs, S1 composed retrieval is measured, and the evaluation harness runs full sessions against hidden targets. Voice, VLM enrichment and the multi-agent variants are M2 and later.
+**Status: M1 (baseline retrieval) complete, stretch items included.** The catalogue is ingested, both CLIP checkpoints are embedded and indexed, text-to-image and image-to-image retrieval work, the shared architecture interface is in place with V0 and V1 stubs, S1 composed retrieval is measured, the evaluation harness runs full sessions against hidden targets, and every agent, tool and model call emits a trace span. Voice, VLM enrichment and the multi-agent variants are M2 and later.
 
 ## What M1 found
 
@@ -37,6 +37,10 @@ uv run python -m shoesearch.retrieval.embed
 # 3. See it work on real shoes: V0, V1 and S1 on a scripted conversation
 uv run python -m shoesearch.demo
 uv run python -m shoesearch.demo --variant s1 --model baseline
+
+# 4. See where the time goes: one span per agent, tool and model call
+uv run python -m shoesearch.demo --variant v1 --trace
+uv run python -m shoesearch.demo --variant v1 --otel   # also to OpenTelemetry
 ```
 
 ### Reproducing the measurements
@@ -84,3 +88,5 @@ tests/
 - The go/no-go pass bar agreed in D15 was miscalibrated: its recall target sat above what a perfect attribute matcher could score. The miss is recorded rather than quietly moved, and D17 is the agreed replacement.
 - FAISS and PyTorch cannot share a process on this machine, so exact numpy search is the default (D16). Rankings are identical; the cost is 0.26 ms per search.
 - V0's remaining weakness is deliberate and is the point of the comparison: relative feedback naming no attribute ("same but less chunky") leaves its query unchanged, because no slot matched. Slot persistence itself was fixed in D18.
+- **The first search of a process costs about 5 s**, against 7-8 ms for every one after it: the CLIP text encoder loads lazily on first use. Found by the trace. The encoder needs warming at startup before the M2 latency targets mean anything.
+- Tracing depends on the OpenTelemetry SDK, which diverges from the "tracing stays framework-free" working rule (D19). Our own tracer is the source of truth and the JSONL sink has no OTel dependency; OTel is an export sink.

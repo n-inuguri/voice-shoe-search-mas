@@ -29,6 +29,7 @@ from shoesearch.config import Config, load_config
 from shoesearch.llm.router import ModelRouter
 from shoesearch.retrieval.compose import ComposedQuery, ComposedSearcher
 from shoesearch.retrieval.search import ImageIndex
+from shoesearch.tracing import Tracer
 
 #: A short conversation that exercises a search, a refinement and an accept.
 SCRIPT = (
@@ -116,6 +117,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run V0, V1 and S1 on the real catalogue")
     parser.add_argument("--variant", default="all", choices=("all", "v0", "v1", "s1"))
     parser.add_argument("--model", default="fashion", help="a key from [embedding.models]")
+    parser.add_argument("--trace", action="store_true", help="print the span tree (D10)")
+    parser.add_argument(
+        "--otel", action="store_true", help="also export the trace to the OTel console exporter"
+    )
     args = parser.parse_args(argv)
 
     if args.model not in config.embedding.models:
@@ -134,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"catalogue: {config.paths.db_path}")
     print(f"index:     {index_dir}  (backend: {config.retrieval.backend})")
 
-    tools = CatalogueTools.for_model(config, spec)
+    tracer = Tracer() if (args.trace or args.otel) else None
+    tools = CatalogueTools.for_model(config, spec, tracer=tracer)
 
     if args.variant in ("all", "v0"):
         vocabulary = Vocabulary.from_catalogue(config)
@@ -152,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.variant in ("all", "v1"):
-        router = ModelRouter.with_fake(handler=fake_handler)
+        router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
         agent = V1Agent(tools, router, top_k=config.retrieval.top_k)
         asyncio.run(run_conversation(agent, tools, "V1: single agent with tools (fake LLM)"))
         print(
@@ -162,6 +168,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.variant in ("all", "s1"):
         run_s1(config, spec, tools)
+
+    if tracer is not None and tracer.spans:
+        rule = "=" * 70
+        print(f"\n{rule}\nTrace: {len(tracer.spans)} spans\n{rule}")
+        print(tracer.tree())
+        rollup = tracer.rollup()
+        print(
+            f"\n  wall {rollup['wall_time_s'] * 1000:.1f} ms"
+            f"   model {rollup['model_time_s'] * 1000:.1f} ms"
+            f"   tools {rollup['tool_time_s'] * 1000:.1f} ms"
+            f"   overhead {rollup['overhead_s'] * 1000:.1f} ms"
+        )
+        if args.otel:
+            from shoesearch.tracing import console_exporter, export_to_otel
+
+            print(f"\n  exporting {len(tracer.spans)} spans to OpenTelemetry (D19):")
+            export_to_otel(tracer, console_exporter()).shutdown()
 
     return 0
 

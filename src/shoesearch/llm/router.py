@@ -20,6 +20,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
+from shoesearch.tracing import NullTracer, SpanKind, Tracer
+
 
 @dataclass(frozen=True)
 class ModelResponse:
@@ -114,7 +116,12 @@ class FakeLLM:
 class ModelRouter:
     """Routes a named role to a backend and records every call."""
 
-    def __init__(self, backends: Mapping[str, LLMBackend], default: str | None = None) -> None:
+    def __init__(
+        self,
+        backends: Mapping[str, LLMBackend],
+        default: str | None = None,
+        tracer: Tracer | None = None,
+    ) -> None:
         if not backends:
             raise ValueError("the router needs at least one backend")
         self._backends = dict(backends)
@@ -122,11 +129,14 @@ class ModelRouter:
         if self._default not in self._backends:
             raise KeyError(f"default backend {self._default!r} is not registered")
         self.calls: list[CallRecord] = []
+        #: Every call emits a span here (D10). NullTracer when nobody is
+        #: watching, so the traced and untraced paths cannot diverge.
+        self.tracer: Tracer = tracer or NullTracer()
 
     @classmethod
-    def with_fake(cls, **kwargs: object) -> ModelRouter:
+    def with_fake(cls, tracer: Tracer | None = None, **kwargs: object) -> ModelRouter:
         """A router wired to a single fake backend. Used by the M1 stubs."""
-        return cls({"default": FakeLLM(**kwargs)})  # type: ignore[arg-type]
+        return cls({"default": FakeLLM(**kwargs)}, tracer=tracer)  # type: ignore[arg-type]
 
     def backend(self, role: str | None = None) -> LLMBackend:
         return self._backends[role or self._default]
@@ -135,11 +145,29 @@ class ModelRouter:
         self, prompt: str, role: str | None = None, purpose: str = "", **options: object
     ) -> ModelResponse:
         backend = self.backend(role)
-        response = backend.complete(prompt, **options)
+        operation = purpose or (role or self._default)
+        # GenAI semantic-convention attribute names, so the OTel export is a
+        # rename-free mapping (D19).
+        with self.tracer.span(
+            "llm.call",
+            SpanKind.MODEL,
+            **{
+                "gen_ai.operation.name": operation,
+                "gen_ai.request.model": getattr(backend, "name", str(role or self._default)),
+            },
+        ) as span:
+            response = backend.complete(prompt, **options)
+            span.set(
+                **{
+                    "gen_ai.response.model": response.model,
+                    "gen_ai.usage.input_tokens": response.prompt_tokens,
+                    "gen_ai.usage.output_tokens": response.completion_tokens,
+                }
+            )
         self.calls.append(
             CallRecord(
                 model=response.model,
-                purpose=purpose or (role or self._default),
+                purpose=operation,
                 prompt_tokens=response.prompt_tokens,
                 completion_tokens=response.completion_tokens,
                 latency_s=response.latency_s,

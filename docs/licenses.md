@@ -8,6 +8,7 @@ Verify each item against its own page before downloading or publishing anything 
 | Marqo-FashionCLIP | Model | Apache-2.0 (stated on its model page) | https://huggingface.co/Marqo/marqo-fashionCLIP | 2026-11-17 | Fine-tuned from open_clip `ViT-B-16` / `laion2b_s34b_b88k`, per its model card. Load as `hf-hub:Marqo/marqo-fashionCLIP`. Repo totals 3.72 GB (duplicate weights + ONNX); fetch only `open_clip_model.safetensors`, 599 MB |
 | OpenCLIP baseline weights | Model | MIT (stated on the model page) | https://huggingface.co/laion/CLIP-ViT-B-16-laion2B-s34B-b88K | 2026-11-17 | The checkpoint Marqo fine-tuned from, chosen so H1 is not confounded by the backbone (D5). 599 MB for the safetensors; the whole repo is 1.2 GB because it also ships a `.bin` |
 | open_clip (library) | Software | To verify | https://github.com/mlfoundations/open_clip | | Confirm when it is added as a dependency |
+| opentelemetry-api / opentelemetry-sdk | Software | Apache-2.0 (PyPI `license_expression`, and the upstream LICENSE file) | https://github.com/open-telemetry/opentelemetry-python | 2026-11-18 | Version 1.45.2, pulled in with `opentelemetry-semantic-conventions` 0.66b2. 197 KB of wheels, well under the ask-first threshold. Used as an export sink only; the trace itself is our own (D19) |
 | faster-whisper and Whisper weights | Software and model | To verify | | | |
 | Open TTS model (Kokoro or Piper) | Model | To verify | | | Also check current status of the project |
 | qwen3:8b | Model | To verify | | | |

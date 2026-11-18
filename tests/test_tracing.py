@@ -1,0 +1,313 @@
+"""Spans, the latency attribution they exist for, and the OTel export.
+
+Latency is a headline result (H3, H6) and the framework-overhead subtraction
+is what the D13 spike needs, so the arithmetic is tested rather than trusted.
+A fake clock is used throughout: real timings would make the assertions flaky
+and would not test anything the arithmetic does not.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+
+from shoesearch.agents.tools import CatalogueTools
+from shoesearch.llm.router import ModelRouter
+from shoesearch.tracing import NullTracer, SpanKind, Tracer
+from shoesearch.tracing.otel import _as_int, export_to_otel
+
+
+class FakeClock:
+    """Advances by a fixed step on every read, so durations are exact."""
+
+    def __init__(self, step: float = 1.0) -> None:
+        self.now = 0.0
+        self.step = step
+
+    def __call__(self) -> float:
+        value = self.now
+        self.now += self.step
+        return value
+
+
+class ScriptedClock:
+    """Returns prescribed readings, so a span tree gets exact durations.
+
+    The tracer reads the clock once when a span opens and once when it
+    closes, so the readings are listed in that order. Using the real code
+    path, rather than writing timestamps onto the spans afterwards, is what
+    makes these tests cover the context manager too.
+    """
+
+    def __init__(self, readings: list[float]) -> None:
+        self.readings = list(readings)
+
+    def __call__(self) -> float:
+        return self.readings.pop(0)
+
+
+def tracer_with_clock(step: float = 1.0) -> Tracer:
+    return Tracer(trace_id="a" * 32, clock=FakeClock(step))
+
+
+# --- the span tree ---------------------------------------------------------
+
+
+def test_spans_nest_under_whatever_is_open() -> None:
+    tracer = tracer_with_clock()
+    # Nested deliberately: the nesting is what is under test here, so
+    # flattening these into one `with` would hide the point. (SIM117)
+    with tracer.span("session", SpanKind.SESSION) as session:  # noqa: SIM117
+        with tracer.span("turn", SpanKind.TURN) as turn:
+            with tracer.span("llm.call", SpanKind.MODEL):
+                pass
+    assert session.parent_id is None
+    assert turn.parent_id == session.span_id
+    assert tracer.children_of(turn)[0].name == "llm.call"
+    assert [s.name for s in tracer.roots()] == ["session"]
+
+
+def test_siblings_share_a_parent_rather_than_chaining() -> None:
+    tracer = tracer_with_clock()
+    with tracer.span("turn", SpanKind.TURN) as turn:
+        with tracer.span("first", SpanKind.TOOL):
+            pass
+        with tracer.span("second", SpanKind.TOOL):
+            pass
+    assert [s.name for s in tracer.children_of(turn)] == ["first", "second"]
+
+
+def test_the_stack_unwinds_even_when_the_body_raises() -> None:
+    tracer = tracer_with_clock()
+    with pytest.raises(ValueError, match="boom"), tracer.span("turn", SpanKind.TURN):
+        raise ValueError("boom")
+    assert tracer.current is None  # not left dangling
+    span = tracer.spans[0]
+    assert span.status == "error"
+    assert "boom" in (span.error or "")
+    assert span.end_time is not None  # still closed
+
+
+def test_an_error_is_recorded_but_not_swallowed() -> None:
+    """A tracer that ate exceptions would change the behaviour it measures."""
+    tracer = tracer_with_clock()
+    with pytest.raises(KeyError), tracer.span("outer", SpanKind.TURN):
+        raise KeyError("missing")
+    assert tracer.rollup()["errors"] == 1
+
+
+def test_all_spans_share_one_trace_id() -> None:
+    tracer = tracer_with_clock()
+    with tracer.span("a", SpanKind.TURN), tracer.span("b", SpanKind.TOOL):
+        pass
+    assert {s.trace_id for s in tracer.spans} == {"a" * 32}
+
+
+# --- what the spans are for: attribution -----------------------------------
+
+
+def test_self_time_subtracts_the_children() -> None:
+    """This is the framework-overhead number."""
+    # turn opens, call 1->4, tool 4->5, turn closes at 6.
+    tracer = Tracer(clock=ScriptedClock([0.0, 1.0, 4.0, 4.0, 5.0, 6.0]))
+    with tracer.span("turn", SpanKind.TURN) as turn:
+        with tracer.span("llm.call", SpanKind.MODEL):
+            pass
+        with tracer.span("tool.search", SpanKind.TOOL):
+            pass
+    # 6s wall, 3s model, 1s tool -> 2s was the orchestration itself.
+    assert tracer.self_time(turn) == pytest.approx(2.0)
+
+
+def test_rollup_splits_wall_time_into_model_tool_and_overhead() -> None:
+    # session opens, call 0->7, tool 7->8, session closes at 10.
+    tracer = Tracer(clock=ScriptedClock([0.0, 0.0, 7.0, 7.0, 8.0, 10.0]))
+    with tracer.span("session", SpanKind.SESSION):
+        with tracer.span("llm.call", SpanKind.MODEL) as call:
+            call.set(**{"gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20})
+        with tracer.span("tool.search", SpanKind.TOOL):
+            pass
+
+    rollup = tracer.rollup()
+    assert rollup["wall_time_s"] == pytest.approx(10.0)
+    assert rollup["model_time_s"] == pytest.approx(7.0)
+    assert rollup["tool_time_s"] == pytest.approx(1.0)
+    assert rollup["overhead_s"] == pytest.approx(2.0)
+    assert rollup["model_calls"] == 1
+    assert rollup["model_tokens"] == 120
+
+
+def test_overhead_never_goes_negative() -> None:
+    """A child can outlast its parent's recorded bounds; a negative is wrong."""
+    # session opens at 0, call 0->50, session closes at 1.
+    tracer = Tracer(clock=ScriptedClock([0.0, 0.0, 50.0, 1.0]))
+    with tracer.span("session", SpanKind.SESSION):  # noqa: SIM117 - nesting is the subject
+        with tracer.span("llm.call", SpanKind.MODEL):
+            pass
+    assert tracer.rollup()["overhead_s"] == 0.0
+
+
+# --- the null tracer -------------------------------------------------------
+
+
+def test_the_null_tracer_records_nothing_but_still_yields_a_span() -> None:
+    """Untraced code must take the same path, or the two can drift apart."""
+    tracer = NullTracer()
+    with tracer.span("turn", SpanKind.TURN) as span:
+        span.set(anything=1)
+    assert tracer.spans == []
+    assert tracer.rollup()["spans"] == 0
+
+
+# --- the instrumented components -------------------------------------------
+
+
+def test_every_model_call_emits_a_span() -> None:
+    """CLAUDE.md: every model call goes through the router and emits a span."""
+    tracer = tracer_with_clock()
+    router = ModelRouter.with_fake(responses=["one", "two"], tracer=tracer)
+    with tracer.span("turn", SpanKind.TURN):
+        router.complete("hello", purpose="tool_choice")
+        router.complete("again", purpose="reply")
+
+    calls = tracer.of_kind(SpanKind.MODEL)
+    assert len(calls) == router.call_count == 2
+    assert [c.attributes["gen_ai.operation.name"] for c in calls] == ["tool_choice", "reply"]
+    assert all("gen_ai.usage.input_tokens" in c.attributes for c in calls)
+    assert all(c.parent_id is not None for c in calls)
+
+
+def test_a_router_without_a_tracer_still_works() -> None:
+    router = ModelRouter.with_fake(responses=["fine"])
+    assert router.complete("hi").text == "fine"
+    assert router.call_count == 1
+
+
+def test_tool_calls_emit_spans(tmp_path) -> None:  # noqa: ANN001
+    """CatalogueTools is the shared retrieval surface; every variant uses it."""
+
+    class FakeIndex:
+        def search_similar(self, item_id, top_k=10):  # noqa: ANN001, ANN201
+            return _FakeResult()
+
+    class _FakeResult:
+        strategy = "image_to_image"
+
+        def __len__(self) -> int:
+            return 3
+
+    tracer = tracer_with_clock()
+    tools = CatalogueTools(FakeIndex(), None, None, tracer=tracer)  # type: ignore[arg-type]
+    tools.search_similar("item-001", top_k=3)
+
+    span = tracer.of_kind(SpanKind.TOOL)[0]
+    assert span.name == "tool.search_similar"
+    assert span.attributes["tool.results"] == 3
+    assert span.attributes["tool.top_k"] == 3
+
+
+# --- serialising -----------------------------------------------------------
+
+
+def test_jsonl_round_trips_every_span(tmp_path) -> None:  # noqa: ANN001
+    tracer = tracer_with_clock()
+    with tracer.span("session", SpanKind.SESSION), tracer.span("turn", SpanKind.TURN):
+        pass
+    path = tracer.to_jsonl(tmp_path / "traces.jsonl")
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [r["name"] for r in rows] == ["session", "turn"]
+    assert rows[1]["parent_id"] == rows[0]["span_id"]
+    assert all("duration_s" in r for r in rows)
+
+
+def test_jsonl_appends_rather_than_truncating(tmp_path) -> None:  # noqa: ANN001
+    """Many sessions share one file, so a second write must not erase the first."""
+    path = tmp_path / "traces.jsonl"
+    for _ in range(2):
+        tracer = tracer_with_clock()
+        with tracer.span("session", SpanKind.SESSION):
+            pass
+        tracer.to_jsonl(path)
+    assert len(path.read_text().splitlines()) == 2
+
+
+def test_the_tree_renders_every_span() -> None:
+    tracer = tracer_with_clock()
+    with tracer.span("session", SpanKind.SESSION), tracer.span("turn", SpanKind.TURN):
+        pass
+    rendered = tracer.tree()
+    assert "session" in rendered
+    assert rendered.count("\n") == 1
+
+
+# --- the OTel export (D19) -------------------------------------------------
+
+
+class Capture(SpanExporter):
+    def __init__(self) -> None:
+        self.spans: list = []
+
+    def export(self, spans):  # noqa: ANN001, ANN201
+        self.spans.extend(spans)
+        return SpanExportResult.SUCCESS
+
+    def shutdown(self) -> None:
+        pass
+
+
+def exported(tracer: Tracer) -> list:
+    capture = Capture()
+    provider = export_to_otel(tracer, capture)
+    provider.shutdown()
+    return capture.spans
+
+
+def test_the_export_preserves_the_recorded_parents() -> None:
+    """The whole point of replaying rather than recording into OTel (D19)."""
+    tracer = tracer_with_clock()
+    with tracer.span("session", SpanKind.SESSION):  # noqa: SIM117 - nesting is the subject
+        with tracer.span("turn", SpanKind.TURN):
+            with tracer.span("llm.call", SpanKind.MODEL):
+                pass
+
+    spans = exported(tracer)
+    assert len(spans) == len(tracer.spans) == 3
+    by_id = {s.context.span_id: s for s in spans}
+    parents = {
+        s.name: (by_id[s.parent.span_id].name if s.parent and s.parent.span_id in by_id else None)
+        for s in spans
+    }
+    assert parents == {"session": None, "turn": "session", "llm.call": "turn"}
+
+
+def test_the_export_keeps_one_trace_id_matching_the_recorded_one() -> None:
+    tracer = tracer_with_clock()
+    with tracer.span("session", SpanKind.SESSION), tracer.span("turn", SpanKind.TURN):
+        pass
+    spans = exported(tracer)
+    trace_ids = {s.context.trace_id for s in spans}
+    assert len(trace_ids) == 1
+    # The hex in the JSONL is the hex Jaeger shows, so the two correlate.
+    assert next(iter(trace_ids)) == int(tracer.trace_id, 16)
+
+
+def test_ids_round_trip_rather_than_being_shifted() -> None:
+    assert _as_int("ff", 64) == 255
+    assert _as_int("0" * 32, 128) == 1  # zero is invalid in OTel, so replaced
+    assert _as_int("not-hex", 64) > 0
+
+
+def test_attributes_and_errors_survive_the_export() -> None:
+    tracer = tracer_with_clock()
+    with (
+        pytest.raises(RuntimeError),
+        tracer.span("llm.call", SpanKind.MODEL, **{"gen_ai.request.model": "qwen3"}),
+    ):
+        raise RuntimeError("backend down")
+
+    span = exported(tracer)[0]
+    assert span.attributes["gen_ai.request.model"] == "qwen3"
+    assert span.attributes["shoesearch.span_kind"] == "model"
+    assert span.status.status_code.name == "ERROR"
