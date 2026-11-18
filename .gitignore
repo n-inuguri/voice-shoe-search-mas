@@ -11,6 +11,7 @@ __pycache__/
 private/
 # Working notes, deliberately untracked: the repo is public
 docs/progress.md
+docs/demo-script.md
 CLAUDE.local.md
 
 # Data, models and artifacts (never commit)
