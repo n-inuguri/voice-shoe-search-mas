@@ -9,6 +9,9 @@ __pycache__/
 .env
 *.local
 private/
+# Working notes, deliberately untracked: the repo is public
+docs/progress.md
+CLAUDE.local.md
 
 # Data, models and artifacts (never commit)
 data/
