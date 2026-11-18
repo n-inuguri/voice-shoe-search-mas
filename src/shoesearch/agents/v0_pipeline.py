@@ -47,6 +47,19 @@ GREET_PATTERNS = (r"^\s*(hi|hello|hey|good (morning|afternoon|evening))\b",)
 REFINE_PATTERNS = (
     r"\b(same but|more|less|darker|lighter|cheaper|bigger|smaller|instead|rather|like (that|the) )",
 )
+#: An explicit request to abandon the current search and start a new one.
+#: Slots persist across every other turn (D18): a conventional slot-filling
+#: system keeps what it has been told until it is overwritten or reset, and a
+#: baseline that forgot everything whenever the shopper said "something with a
+#: zipper" would be a straw man, not a conventional pipeline. V0's real
+#: weakness is relative feedback that names no slot at all ("less chunky"),
+#: which no amount of slot bookkeeping fixes.
+RESET_PATTERNS = (
+    r"\b(start (over|again)|start from scratch|forget (that|it|those|everything)|never mind)\b",
+    r"\b(new search|different search|something (completely |entirely )?different)\b",
+    r"\b(actually,? (i|let'?s|show|can|could))\b",
+    r"^\s*(show me |i want |looking for )?something else\b",
+)
 
 #: Colour words are not a Zappos metadata field, but shoppers always use them,
 #: so the pipeline passes them through to the text query.
@@ -199,6 +212,16 @@ def classify(text: str) -> Intent:
     return Intent.SEARCH
 
 
+def wants_reset(text: str) -> bool:
+    """Did the shopper ask to abandon the current search? (D18)
+
+    Separate from intent: "start over, I need men's sandals" is both a reset
+    and a search, and conflating them is what made the old rule drop slots on
+    an ordinary refinement.
+    """
+    return _any_match(text.lower().strip(), RESET_PATTERNS)
+
+
 def _any_match(text: str, patterns: Sequence[str]) -> bool:
     return any(re.search(p, text) for p in patterns)
 
@@ -266,10 +289,11 @@ class V0Pipeline:
 
         previous = self._slots.get(session.session_id, Slots())
         turn_slots = extract_slots(utterance.text, self.vocabulary)
-        # A fresh search replaces the picture; a refinement builds on it. This
-        # is exactly where a conventional pipeline struggles with relative
-        # feedback that names no slot at all.
-        slots = turn_slots if intent is Intent.SEARCH else previous.merge(turn_slots)
+        # Slots persist by default and are dropped only when the shopper says
+        # so (D18). The earlier rule -- replace unless the utterance matched a
+        # refinement keyword -- threw away "ankle boots, leather, women" on
+        # "something with a zipper" and returned sneakers.
+        slots = turn_slots if wants_reset(utterance.text) else previous.merge(turn_slots)
         self._slots[session.session_id] = slots
 
         if slots.is_empty():

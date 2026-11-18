@@ -27,6 +27,7 @@ from shoesearch.agents.v0_pipeline import (
     Vocabulary,
     classify,
     extract_slots,
+    wants_reset,
 )
 from shoesearch.agents.v1_agent import V1Agent, parse_tool_call
 from shoesearch.llm.router import FakeLLM, ModelRouter, Usage
@@ -197,6 +198,65 @@ async def test_v0_is_stuck_on_feedback_that_names_no_slot(session: SessionState)
     await collect(v0.respond(session, Utterance("black leather boots")))
     await collect(v0.respond(session, Utterance("same but less chunky")))
     assert tools.text_queries[-1] == "black Leather Boots"  # unchanged: "chunky" is not a slot
+
+
+async def test_v0_keeps_slots_on_a_refinement_that_names_no_keyword(
+    session: SessionState,
+) -> None:
+    """D18. This exact exchange used to return sneakers after ankle boots.
+
+    "something with a zipper" matches none of REFINE_PATTERNS, so the old rule
+    read it as a fresh search and discarded the earlier slots. A conventional
+    pipeline keeps what it was told until it is overwritten or reset.
+    """
+    v0 = V0Pipeline(tools := FakeTools(), VOCAB)
+    await collect(v0.respond(session, Utterance("black leather ankle boots for women")))
+    await collect(v0.respond(session, Utterance("something with a zipper")))
+    query = tools.text_queries[-1]
+    assert "Zipper" in query  # the new constraint arrived
+    # Gender renders as "for women", hence the case-insensitive check.
+    for kept in ("black", "leather", "ankle", "women"):
+        assert kept in query.lower(), f"{kept!r} was dropped from {query!r}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "start over",
+        "let's start again",
+        "forget that",
+        "never mind",
+        "actually, I want sandals",
+        "show me something completely different",
+        "something else",
+    ],
+)
+def test_v0_recognises_an_explicit_reset(text: str) -> None:
+    assert wants_reset(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "something with a zipper",
+        "in suede",
+        "black leather boots",
+        "same but less chunky",
+        "do you have those in women's",
+    ],
+)
+def test_v0_does_not_reset_on_an_ordinary_refinement(text: str) -> None:
+    assert not wants_reset(text)
+
+
+async def test_v0_drops_slots_when_asked_to_start_over(session: SessionState) -> None:
+    v0 = V0Pipeline(tools := FakeTools(), VOCAB)
+    await collect(v0.respond(session, Utterance("black leather ankle boots for women")))
+    await collect(v0.respond(session, Utterance("actually, show me suede sandals")))
+    query = tools.text_queries[-1]
+    assert "Sandals" in query and "Suede" in query
+    for dropped in ("Ankle", "Leather", "black"):
+        assert dropped not in query, f"{dropped!r} survived a reset in {query!r}"
 
 
 async def test_v0_stops_at_the_turn_limit(session: SessionState) -> None:
