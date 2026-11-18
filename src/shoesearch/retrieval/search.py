@@ -128,6 +128,16 @@ class ImageIndex:
     def __len__(self) -> int:
         return len(self.item_ids)
 
+    def __contains__(self, item_id: object) -> bool:
+        return item_id in self._positions
+
+    def position_of(self, item_id: str) -> int:
+        """Row index of an item, for callers that need the raw vectors."""
+        try:
+            return self._positions[item_id]
+        except KeyError:
+            raise KeyError(f"{item_id!r} is not in the {self.model} index") from None
+
     def vector_for(self, item_id: str) -> np.ndarray:
         try:
             return self.vectors[self._positions[item_id]]

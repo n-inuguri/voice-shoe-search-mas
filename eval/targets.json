@@ -1,0 +1,1348 @@
+[
+  {
+    "item_id": "123372-21250",
+    "neighbour_density": 0.8555948138237,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "7189716-207039",
+    "neighbour_density": 0.8248961567878723,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Flats"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "7241235-355931",
+    "neighbour_density": 0.876186728477478,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather",
+        "Mesh"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7309722-35042",
+    "neighbour_density": 0.8552172780036926,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Full-grain leather",
+        "Leather",
+        "Rubber"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7359815-1611",
+    "neighbour_density": 0.9185646772384644,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Loafers"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7651512-198777",
+    "neighbour_density": 0.8593848347663879,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "7664230-14203",
+    "neighbour_density": 0.8259380459785461,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Canvas"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7718948-89",
+    "neighbour_density": 0.862403392791748,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Patent Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7733368-102",
+    "neighbour_density": 0.8520986437797546,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Silk"
+      ],
+      "closure": [
+        "Slip-On",
+        "Sling Back"
+      ]
+    }
+  },
+  {
+    "item_id": "7784987-363701",
+    "neighbour_density": 0.8484709858894348,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Full-grain leather",
+        "Leather",
+        "Nylon",
+        "Suede"
+      ],
+      "closure": [
+        "Pull-on"
+      ]
+    }
+  },
+  {
+    "item_id": "7788825-84",
+    "neighbour_density": 0.8547796010971069,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Buckle",
+        "Slip-On",
+        "Sling Back"
+      ]
+    }
+  },
+  {
+    "item_id": "7795428-408273",
+    "neighbour_density": 0.8667599558830261,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7795953-264295",
+    "neighbour_density": 0.812192440032959,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7799515-372688",
+    "neighbour_density": 0.8454048037528992,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Nylon",
+        "Suede"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7821545-248971",
+    "neighbour_density": 0.8732210397720337,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather",
+        "Rubber"
+      ],
+      "closure": [
+        "Pull-on"
+      ]
+    }
+  },
+  {
+    "item_id": "7821565-301558",
+    "neighbour_density": 0.9008205533027649,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "7849755-311072",
+    "neighbour_density": 0.8247133493423462,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7873364-337667",
+    "neighbour_density": 0.8205972909927368,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Rubber"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7879695-245966",
+    "neighbour_density": 0.9003587961196899,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Patent Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7882100-4466",
+    "neighbour_density": 0.8457115888595581,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Mesh",
+        "Synthetic"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7886312-742",
+    "neighbour_density": 0.8788793683052063,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Leather",
+        "Rubber"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7886414-7113",
+    "neighbour_density": 0.8183048367500305,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Flats"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Full-grain leather"
+      ],
+      "closure": [
+        "Elastic Gore",
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7895472-39823",
+    "neighbour_density": 0.8218181729316711,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Boat Shoes"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7902326-3",
+    "neighbour_density": 0.8789199590682983,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "7925423-585",
+    "neighbour_density": 0.801188588142395,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Nylon"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7950245-3",
+    "neighbour_density": 0.9186709523200989,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Loafers"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "7954010-755",
+    "neighbour_density": 0.7985401153564453,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Microfiber",
+        "Mesh"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7966726-2247",
+    "neighbour_density": 0.802609920501709,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Mesh",
+        "Synthetic"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7966904-217381",
+    "neighbour_density": 0.8098336458206177,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Buckle",
+        "Ankle Strap"
+      ]
+    }
+  },
+  {
+    "item_id": "7984070-14654",
+    "neighbour_density": 0.8675181269645691,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Mesh",
+        "Rubber",
+        "Synthetic"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "7987156-3",
+    "neighbour_density": 0.7946401834487915,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Flats"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Full-grain leather",
+        "Wool"
+      ],
+      "closure": [
+        "Buckle"
+      ]
+    }
+  },
+  {
+    "item_id": "7993352-216",
+    "neighbour_density": 0.8861879110336304,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Knee High"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "7995716-362639",
+    "neighbour_density": 0.8092554807662964,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Boys"
+      ],
+      "material": [
+        "Mesh",
+        "Synthetic"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "7999924-6",
+    "neighbour_density": 0.879804790019989,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Flats"
+      ],
+      "gender": [
+        "Girls"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "8005223-365411",
+    "neighbour_density": 0.7697769999504089,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Leather",
+        "Nubuck"
+      ],
+      "closure": [
+        "Hook and Loop",
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "8008106-76",
+    "neighbour_density": 0.8398838043212891,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Sandals"
+      ],
+      "sub_category": [
+        "Flat"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "8008406-401",
+    "neighbour_density": 0.8413099050521851,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Knee High"
+      ],
+      "gender": [
+        "Girls"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8008965-311746",
+    "neighbour_density": 0.8012393712997437,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8009438-355010",
+    "neighbour_density": 0.8228467106819153,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Pull-on",
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8009766-366335",
+    "neighbour_density": 0.9068559408187866,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Knee High"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Faux Leather"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8015090-325",
+    "neighbour_density": 0.9244314432144165,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Knee High"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8016271-368466",
+    "neighbour_density": 0.8836444616317749,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8017182-3",
+    "neighbour_density": 0.8653205037117004,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "8018756-40941",
+    "neighbour_density": 0.754879355430603,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Girls"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8020094-3",
+    "neighbour_density": 0.8464032411575317,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8020665-50996",
+    "neighbour_density": 0.9186388254165649,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "8025307-2552",
+    "neighbour_density": 0.7870105504989624,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Firstwalker"
+      ],
+      "gender": [
+        "Boys"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "8027710-372324",
+    "neighbour_density": 0.772910475730896,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Suede"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "8029537-373010",
+    "neighbour_density": 0.8560063242912292,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Knee High"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Synthetic"
+      ],
+      "closure": [
+        "Lace up",
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8029593-7",
+    "neighbour_density": 0.8722802400588989,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Firstwalker"
+      ],
+      "gender": [
+        "Girls"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Hook and Loop"
+      ]
+    }
+  },
+  {
+    "item_id": "8031631-6",
+    "neighbour_density": 0.8239579200744629,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Mid-Calf"
+      ],
+      "gender": [
+        "Girls"
+      ],
+      "material": [
+        "Leather",
+        "Suede"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8037352-208",
+    "neighbour_density": 0.8573487401008606,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Zipper"
+      ]
+    }
+  },
+  {
+    "item_id": "8041585-3",
+    "neighbour_density": 0.8182665109634399,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "8048420-3",
+    "neighbour_density": 0.8366090655326843,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Boots"
+      ],
+      "sub_category": [
+        "Ankle"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Lace",
+        "Leather",
+        "Rubber"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "8051935-1084",
+    "neighbour_density": 0.8607220649719238,
+    "band": "hard",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "8057866-106052",
+    "neighbour_density": 0.8241370916366577,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Sneakers and Athletic Shoes"
+      ],
+      "gender": [
+        "Men"
+      ],
+      "material": [
+        "Canvas"
+      ],
+      "closure": [
+        "Lace up"
+      ]
+    }
+  },
+  {
+    "item_id": "8060929-38764",
+    "neighbour_density": 0.8486668467521667,
+    "band": "medium",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Flats"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Faux Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "8086622-275",
+    "neighbour_density": 0.7963717579841614,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Slippers"
+      ],
+      "sub_category": [
+        "Slipper Flats"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Fleece"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "8087941-16090~1",
+    "neighbour_density": 0.8024725914001465,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Heels"
+      ],
+      "gender": [
+        "Women"
+      ],
+      "material": [
+        "Cork",
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  },
+  {
+    "item_id": "8108351-8",
+    "neighbour_density": 0.8166028261184692,
+    "band": "easy",
+    "attributes": {
+      "category": [
+        "Shoes"
+      ],
+      "sub_category": [
+        "Loafers"
+      ],
+      "gender": [
+        "Girls"
+      ],
+      "material": [
+        "Leather"
+      ],
+      "closure": [
+        "Slip-On"
+      ]
+    }
+  }
+]

@@ -2,7 +2,7 @@
 
 A voice-driven, multimodal shoe-search assistant, built as an experiment platform for comparing a conventional NLU pipeline, a single agent and several multi-agent architectures. Local-first and open-source; Azure only for the final demo.
 
-**Status: M1 (baseline retrieval) complete.** The catalogue is ingested, both CLIP checkpoints are embedded and indexed, text-to-image and image-to-image retrieval work, the shared architecture interface is in place with V0 and V1 stubs, and S1 composed retrieval is measured. Voice, VLM enrichment and the multi-agent variants are M2 and later.
+**Status: M1 (baseline retrieval) complete, including its stretch items.** The catalogue is ingested, both CLIP checkpoints are embedded and indexed, text-to-image and image-to-image retrieval work, the shared architecture interface is in place with V0 and V1 stubs, S1 composed retrieval is measured, and the evaluation harness runs full sessions against hidden targets. Voice, VLM enrichment and the multi-agent variants are M2 and later.
 
 ## What M1 found
 
@@ -48,6 +48,10 @@ uv run python eval/recall_benchmark.py --queries 2000 --out eval/runs/m1-gonogo.
 
 # S1 alpha sweep: tuned on a dev split, reported once on held-out. About 3 min.
 uv run python eval/alpha_sweep.py --pairs 400 --out eval/runs/s1-alpha.json
+
+# Evaluation harness: full sessions against hidden targets, banded by
+# near-duplicate density. Targets are fixed in eval/targets.json.
+uv run python eval/run_harness.py --split dev
 ```
 
 Both print their baselines next to every number, because none of these figures can be read without them. `eval/runs/` is gitignored.

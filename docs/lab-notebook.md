@@ -12,6 +12,44 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-18: eval harness skeleton, and exact-item success is unmeasurable
+- Question: does the harness run end-to-end sessions, and can its metrics tell two
+  architectures apart? (M1 stretch; the harness is on the never-cut list.)
+- Setup: 60 targets sampled by near-duplicate density (mean cosine similarity to the 20
+  nearest neighbours), banded easy/medium/hard, split 20 dev / 40 held out, seed 17.
+  Scripted shopper, max 8 turns, `top_k = 10`, marqo-fashionclip, numpy backend. V0 and
+  V1-with-a-fake-LLM. 18 dev sessions each. `eval/runs/harness-dev.json` (gitignored);
+  the target set itself is committed at `eval/targets.json` so runs stay comparable.
+- Result:
+  - **Exact-item success was 0.000 everywhere: 36 sessions, both variants, every k.**
+    This is the honest answer to "did the top k contain that exact SKU" and it is
+    useless for comparing architectures. A metric with no resolution cannot test H3, H4
+    or H6. Same miscalibration as D15, now in the harness, and corrected the same way.
+  - **Added satisfied@k**: did the top k hold *any* shoe matching every attribute the
+    target was described by. That is what a shopper accepts -- they came for leather
+    ankle boots, not one SKU out of 50,066. It resolves: V0 0.500 / V1 0.111 at k=1,
+    V0 0.778 / V1 0.611 at k=5. Exact-item stays reported alongside it, at 0.000.
+  - **V0 beats V1 here, and that says nothing about agents.** V1 runs on a deliberately
+    literal fake LLM that echoes the latest utterance as the whole query, so it discards
+    context that V0's slot filling accumulates. The number is a plumbing check, not
+    evidence. Printed with that caveat attached so it cannot be quoted loose.
+  - **The scripted shopper used to waste half of every session.** It exhausted its four
+    attributes by turn 4 and then repeated "still not quite right, heels" identically to
+    the turn limit, leaving V0's query unchanged. It now gives up when it has nothing new
+    to say, and `abandoned` is distinct from `satisfied`. Sessions run about 3 turns.
+  - **Refinement is not being exercised at this setting**: median turns to satisfied is
+    1, i.e. the two-slot opening already returns a fully matching shoe. The catalogue is
+    dense enough that "heels for women" contains leather buckle heels in the top 10. The
+    scripted shopper is too easy to be interesting, which is the argument for the M2 LLM
+    shopper rather than a reason to tune this one.
+  - Wide intervals throughout: n=18 per variant on dev. Not a result, a working harness.
+- What it means / next step: the skeleton is complete -- target sampler with difficulty
+  bands, shopper behind a protocol the LLM version can replace, success@k and turns, and
+  a run store that records config with every number. The two lessons worth carrying: a
+  hidden-target design needs a lenient success metric next to the strict one on a
+  catalogue this redundant, and a scripted shopper measures the floor, not the system.
+  Next: trace spans, then the M2 LLM shopper.
+
 ## 2026-11-17: S1 embedding composition works, and alpha is 3.0 not 0.5
 - Question: does `q = normalize(e_img(base) + alpha * e_txt(feedback))` (S1, D5) act on
   spoken feedback, and what is alpha? The M1 go/no-go left ~125 shoes equally valid for

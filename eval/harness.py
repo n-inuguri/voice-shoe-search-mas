@@ -1,0 +1,219 @@
+"""Run sessions: one shopper, one architecture, one hidden target.
+
+This is the piece every variant V0 to V4 is compared through, so it holds no
+knowledge of any of them. It drives the ``Architecture`` protocol, records what
+happened, and stops. Anything it had to special-case for one variant would be
+a difference in measurement masquerading as a difference in result.
+
+Success is recorded two ways, and the second is the one to read.
+
+**Exact-item success** follows the protocol in architecture.md section 6: the
+target shoe itself is among the top k shown at **any** turn, k=5 primary. At
+any turn, not the last one, so a run that finds the shoe and then moves on is
+not punished for it.
+
+**Satisfied@k** asks whether the top k contained *any* shoe matching every
+attribute the target was described by. That is what a shopper would accept:
+they came for leather heels with a buckle, not for one particular SKU out of
+50,066. The first harness run scored exact-item success 0.000 for every
+variant across 36 sessions, which is the honest answer to the question asked
+and completely useless for comparing V0 against V4 -- a metric with no
+resolution cannot test H3, H4 or H6. This is the same miscalibration D17
+corrected in the retrieval benchmark, and it is corrected the same way: keep
+the strict number on the record, and report alongside it the number the
+catalogue makes achievable.
+
+Latency is recorded per turn and split in two, because they answer different
+questions. Time to first event is what the shopper waits before anything
+happens at all, which is the quantity H3 is about. Time to results is when the
+shoes actually appear.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass, field
+
+from eval.query_sets import ItemAttributes
+from eval.shopper import Shopper
+from eval.targets import DESCRIBABLE
+from shoesearch.agents.interface import (
+    Architecture,
+    Done,
+    DoneReason,
+    SessionState,
+    ShowResults,
+    Speak,
+    Utterance,
+)
+
+#: Session length cap, from the protocol.
+MAX_TURNS = 8
+#: Primary k for success@k, and the others reported alongside it.
+SUCCESS_KS = (1, 5, 10)
+
+
+@dataclass
+class TurnRecord:
+    turn: int
+    utterance: str
+    shown: list[str] = field(default_factory=list)
+    strategy: str = ""
+    spoken: list[str] = field(default_factory=list)
+    #: Seconds from the call to the first event of any kind.
+    time_to_first_event: float = 0.0
+    #: Seconds from the call to the ShowResults event, if there was one.
+    time_to_results: float | None = None
+    target_rank: int | None = None
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class SessionResult:
+    """One (target, architecture, seed) session."""
+
+    session_id: str
+    architecture: str
+    target_id: str
+    target_band: str
+    seed: int
+    turns: list[TurnRecord] = field(default_factory=list)
+    done_reason: str | None = None
+    #: Turn number at which the target itself first appeared within each k.
+    first_hit_turn: dict[int, int] = field(default_factory=dict)
+    #: Turn at which some shoe matching every stated attribute appeared.
+    first_satisfied_turn: dict[int, int] = field(default_factory=dict)
+    #: What the target was described by, so the run file is self-contained.
+    target_constraints: dict[str, list[str]] = field(default_factory=dict)
+    model_calls: int = 0
+    model_tokens: int = 0
+
+    def success_at(self, k: int) -> bool:
+        return k in self.first_hit_turn
+
+    def satisfied_at(self, k: int) -> bool:
+        return k in self.first_satisfied_turn
+
+    @property
+    def turns_to_success(self) -> int | None:
+        """Turns taken to first show the target within the primary k."""
+        return self.first_hit_turn.get(5)
+
+    @property
+    def turns_to_satisfied(self) -> int | None:
+        return self.first_satisfied_turn.get(5)
+
+    def as_dict(self) -> dict:
+        return {
+            "session_id": self.session_id,
+            "architecture": self.architecture,
+            "target_id": self.target_id,
+            "target_band": self.target_band,
+            "seed": self.seed,
+            "done_reason": self.done_reason,
+            "target_constraints": self.target_constraints,
+            "first_hit_turn": {str(k): v for k, v in sorted(self.first_hit_turn.items())},
+            "success_at": {str(k): self.success_at(k) for k in SUCCESS_KS},
+            "satisfied_at": {str(k): self.satisfied_at(k) for k in SUCCESS_KS},
+            "turns_to_success": self.turns_to_success,
+            "turns_to_satisfied": self.turns_to_satisfied,
+            "turn_count": len(self.turns),
+            "model_calls": self.model_calls,
+            "model_tokens": self.model_tokens,
+            "turns": [t.as_dict() for t in self.turns],
+        }
+
+
+async def run_session(
+    architecture: Architecture,
+    shopper: Shopper,
+    attributes: dict[str, ItemAttributes],
+    target_band: str = "unknown",
+    seed: int = 17,
+    max_turns: int = MAX_TURNS,
+    session_id: str | None = None,
+) -> SessionResult:
+    """Drive one conversation to success, to Done, or to the turn limit."""
+    name = getattr(architecture, "name", type(architecture).__name__)
+    result = SessionResult(
+        session_id=session_id or f"{name}-{shopper.target_id}-{seed}",
+        architecture=name,
+        target_id=shopper.target_id,
+        target_band=target_band,
+        seed=seed,
+    )
+    # What a shopper would accept: any shoe matching how the target was
+    # described, not only the target's own row.
+    target = attributes.get(shopper.target_id)
+    constraints = (
+        {slot: target.values_for(slot) for slot in DESCRIBABLE if target.values_for(slot)}
+        if target is not None
+        else {}
+    )
+    result.target_constraints = constraints
+
+    state = SessionState(session_id=result.session_id)
+    utterance = shopper.opening()
+
+    for turn in range(1, max_turns + 1):
+        record = TurnRecord(turn=turn, utterance=utterance)
+        started = time.perf_counter()
+        first_seen = False
+        finished: DoneReason | None = None
+
+        async for event in architecture.respond(state, Utterance(text=utterance)):
+            if not first_seen:
+                record.time_to_first_event = time.perf_counter() - started
+                first_seen = True
+            if isinstance(event, Speak):
+                record.spoken.append(event.text)
+            elif isinstance(event, ShowResults):
+                record.time_to_results = time.perf_counter() - started
+                record.shown = [hit.item_id for hit in event.hits]
+                record.strategy = event.strategy
+            elif isinstance(event, Done):
+                finished = event.reason
+
+        if record.shown:
+            for position, item_id in enumerate(record.shown, start=1):
+                if item_id == shopper.target_id:
+                    record.target_rank = position
+                    break
+            for k in SUCCESS_KS:
+                if k not in result.first_hit_turn and shopper.target_id in record.shown[:k]:
+                    result.first_hit_turn[k] = turn
+                # `constraints` must be non-empty: satisfies_all({}) is
+                # vacuously true and would hand every session a free win.
+                if (
+                    constraints
+                    and k not in result.first_satisfied_turn
+                    and any(
+                        item_id in attributes and attributes[item_id].satisfies_all(constraints)
+                        for item_id in record.shown[:k]
+                    )
+                ):
+                    result.first_satisfied_turn[k] = turn
+
+        result.turns.append(record)
+
+        if finished is not None:
+            result.done_reason = str(finished)
+            break
+
+        reply = shopper.react(record.shown, attributes)
+        if reply is None:
+            gave_up = getattr(shopper, "gave_up", False)
+            result.done_reason = str(DoneReason.ABANDONED if gave_up else DoneReason.SATISFIED)
+            break
+        utterance = reply
+    else:
+        result.done_reason = str(DoneReason.TURN_LIMIT)
+
+    router = getattr(architecture, "router", None)
+    if router is not None:
+        result.model_calls = getattr(router, "call_count", 0)
+        result.model_tokens = getattr(router, "total_tokens", 0)
+
+    return result
