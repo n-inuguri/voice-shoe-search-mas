@@ -12,6 +12,45 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-18: M1 GO on the agreed bar, and D18 was worth 6x at k=1
+- Question: with D17 agreed as the gate and D18 fixed, what does the benchmark actually
+  print, and how much did the baseline change?
+- Setup: unchanged from the 2026-11-17 go/no-go (2,000 templated + 30 hand-written
+  queries, both checkpoints, full 50k, seed 17, numpy backend). Harness on the held-out
+  split, 42 sessions per variant. D18 measured by restoring the old rule in-process.
+- Result:
+  - **`M1 GO/NO-GO DECISION (D17): GO`** is now printed by `eval/recall_benchmark.py`.
+    Both D17 checks pass: hand-written attribute precision@10 = 0.677 (bar 0.65), and
+    recall@50 at **17.4% of the oracle ceiling** (bar 15%). D15's NO-GO is still printed
+    above it with its "bar exceeds the ceiling" warning, as the recorded miss.
+  - Retrieval numbers are **unchanged** from 2026-11-17, as they must be: D17 moved the
+    bar, D18 touched only V0's dialogue policy, and neither is in the retrieval path.
+    The re-run reproducing them exactly is the check that this is true.
+  - **D18 was worth far more than expected.** V0 on all 60 targets, scripted shopper,
+    old rule versus new:
+
+    | satisfied@k | pre-D18 | post-D18 | change |
+    |---|---|---|---|
+    | @1  | 0.083 | 0.483 | **+0.400 (5.8x)** |
+    | @5  | 0.367 | 0.717 | +0.350 |
+    | @10 | 0.517 | 0.783 | +0.267 |
+
+    Mean turns identical at 3.0, so this is the same conversation scoring differently,
+    not a longer one. Had the agent variants been compared against the old V0, every one
+    of them would have looked about six times better at k=1 than it should.
+  - Held-out harness, 42 sessions each: V0 satisfied@1 **0.476 [0.333, 0.619]**, @5 0.690
+    [0.548, 0.810]; V1 satisfied@1 **0.262 [0.119, 0.405]**, @5 0.476 [0.333, 0.619].
+    V0 leads throughout but **the intervals overlap at every k**, so on this evidence the
+    gap is suggestive, not shown. V1's fake LLM makes the comparison meaningless anyway.
+  - Exact-item success is no longer identically zero: V0 reached 0.024 at k=5 and k=10,
+    i.e. 1 session in 42 surfaced the exact target shoe. Median turns to satisfied is 2
+    on held-out against 1 on dev, so refinement does contribute something here.
+- What it means / next step: M1 passes its agreed gate and the milestone is complete
+  including stretch, bar trace spans. The D18 measurement is the one to carry into the
+  write-up: it is a concrete instance of the baseline-fairness problem that makes
+  multi-agent comparisons unreliable, found by running the thing rather than reasoning
+  about it. Next: trace spans, then the M2 LLM shopper.
+
 ## 2026-11-18: eval harness skeleton, and exact-item success is unmeasurable
 - Question: does the harness run end-to-end sessions, and can its metrics tell two
   architectures apart? (M1 stretch; the harness is on the never-cut list.)

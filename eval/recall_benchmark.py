@@ -52,8 +52,8 @@ D15_PASS_BAR = {
     "recall_at_50": 0.60,
 }
 
-#: The replacement (D17, proposed). Set *after* seeing the numbers, so it is a
-#: regression floor for M2 onwards, not an independent gate on M1. Recall is
+#: The replacement (D17, agreed 2026-11-18). Set *after* seeing the numbers, so
+#: it is a regression floor for M2 onwards as well as the M1 gate. Recall is
 #: expressed as a fraction of the oracle ceiling, because the absolute figure
 #: measures how many near-duplicates the catalogue holds, not how well the
 #: retrieval ranks. Natural-language precision is primary: the templated set
@@ -225,7 +225,7 @@ def verdict(reports: list[RecallReport], fashion_label: str, baseline_label: str
             "checks": d17_checks,
             "passed": all(d17_checks.values()),
             "recall_at_50_as_fraction_of_ceiling": ceiling_fraction,
-            "status": "proposed; set after the numbers, so a regression floor, not a gate",
+            "status": "agreed 2026-11-18; set after the numbers, so read it as a floor",
         },
         # H1 is reported, never gated (D17).
         "h1_fashion_beats_baseline_recall_at_10": beats_baseline,
@@ -302,10 +302,10 @@ def main(argv: list[str] | None = None) -> int:
             f" {d15['oracle_recall_at_50']:.3f} a perfect attribute matcher could score."
             "\n           The bar is unreachable in principle, so this FAIL says nothing"
             " about retrieval.\n           Left standing rather than moved silently (D15);"
-            " D17 below is the proposed replacement."
+            " D17 below is the agreed replacement."
         )
 
-    print("\n--- D17, the proposed replacement (regression floor, not a gate) ---")
+    print("\n--- D17, the agreed bar (supersedes the D15 recall target) ---")
     for check, passed in d17.get("checks", {}).items():
         print(f"  {'PASS' if passed else 'FAIL'}  {check}")
     fraction = d17.get("recall_at_50_as_fraction_of_ceiling")
@@ -320,6 +320,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     if outcome.get("fashion_vs_baseline_intervals_overlap_at_10"):
         print("  but the two models' recall@10 intervals overlap, so the gap is unproven")
+
+    # The one line the milestone turns on. D17 is the agreed gate; D15's
+    # NO-GO stays printed above it as the recorded miss, not as the verdict.
+    decision = "GO" if d17.get("passed") else "NO-GO"
+    print(f"\n{'=' * 62}\n  M1 GO/NO-GO DECISION (D17): {decision}\n{'=' * 62}")
+    if d15.get("recall_bar_exceeds_oracle_ceiling"):
+        print(
+            "  D15's NO-GO above is retained on the record. Its recall bar was\n"
+            "  unreachable in principle, so it measured the bar, not the retrieval."
+        )
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
