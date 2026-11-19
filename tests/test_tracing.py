@@ -139,6 +139,45 @@ def test_rollup_splits_wall_time_into_model_tool_and_overhead() -> None:
     assert rollup["model_tokens"] == 120
 
 
+def test_a_warm_up_is_startup_not_orchestration_overhead() -> None:
+    """A root INTERNAL span must not be billed as overhead.
+
+    This was a live bug: ``demo.py --trace`` warms the encoder *after* building
+    the tracer, so a 5.6 s model load sat in wall time with no model or tool
+    span to account for it and was printed as orchestration overhead. Warm-ups
+    exist to move a load out of the turns, so counting them against the turns
+    inverts the thing they were added to fix.
+    """
+    # warm 0->5, then a turn 5->9 containing a 3s model call.
+    tracer = Tracer(clock=ScriptedClock([0.0, 5.0, 5.0, 5.0, 8.0, 9.0]))
+    with tracer.span("encoder.warm", SpanKind.INTERNAL):
+        pass
+    with tracer.span("turn", SpanKind.TURN), tracer.span("llm.call", SpanKind.MODEL):
+        pass
+
+    rollup = tracer.rollup()
+    assert rollup["startup_s"] == pytest.approx(5.0)
+    assert rollup["wall_time_s"] == pytest.approx(4.0), "the turn, not the warm-up"
+    assert rollup["model_time_s"] == pytest.approx(3.0)
+    assert rollup["overhead_s"] == pytest.approx(1.0), "4s turn - 3s model"
+
+
+def test_an_internal_span_inside_a_turn_is_still_overhead() -> None:
+    """Only *root* INTERNAL spans are startup.
+
+    Work done inside a turn is the turn's cost whatever kind it carries, so
+    the rule has to be about position, not about the span kind alone.
+    """
+    tracer = Tracer(clock=ScriptedClock([0.0, 0.0, 2.0, 4.0]))
+    with tracer.span("turn", SpanKind.TURN), tracer.span("intent.classify", SpanKind.INTERNAL):
+        pass
+
+    rollup = tracer.rollup()
+    assert rollup["startup_s"] == pytest.approx(0.0)
+    assert rollup["wall_time_s"] == pytest.approx(4.0)
+    assert rollup["overhead_s"] == pytest.approx(4.0)
+
+
 def test_overhead_never_goes_negative() -> None:
     """A child can outlast its parent's recorded bounds; a negative is wrong."""
     # session opens at 0, call 0->50, session closes at 1.

@@ -94,12 +94,60 @@ class RetrievalConfig:
 
 
 @dataclass(frozen=True)
+class SpeechConfig:
+    """Speech in and speech out. Every default here was measured, not guessed.
+
+    The STT settings are D21, from ``experiments/whisper_model_choice.py`` over
+    the scripted shopper's own 43 utterances. The two that look like they could
+    be anything are the two that matter most:
+
+    ``device``
+        ``"mps"``, not ``"cpu"`` and not ``"auto"``. CTranslate2's Metal
+        backend is experimental, undocumented in the faster-whisper README,
+        and **never** selected by ``"auto"`` -- but it is 5.9x faster here
+        (2,521 ms to 427 ms on ``medium.en``). On CPU no configuration met the
+        latency bar at an accuracy worth having.
+    ``vad_filter``
+        ``True``, and not negotiable. Every checkpoint invents text on silence
+        -- "You", "Thank you." -- and push-to-talk hands it near-silence
+        whenever the key is released a moment early. VAD suppressed all of it
+        in 8 of 8 probes.
+
+    ``beam_size`` is 1 because 5 bought identical accuracy for +80 ms: with a
+    median utterance of five words there is almost nothing for a beam search to
+    be uncertain about.
+    """
+
+    #: Whisper checkpoint. English-only: same size as the multilingual one,
+    #: better English WER, and no language-detection pass.
+    stt_model: str = "medium.en"
+    stt_device: str = "mps"
+    stt_compute_type: str = "float16"
+    stt_beam_size: int = 1
+    stt_vad_filter: bool = True
+    stt_language: str = "en"
+    #: What Whisper expects. Anything else has to be resampled first.
+    sample_rate: int = 16_000
+
+    #: Kokoro voice and its matching language code (``a`` is American English).
+    tts_voice: str = "af_heart"
+    tts_lang_code: str = "a"
+    tts_speed: float = 1.0
+    #: Kokoro's native output rate, before any resampling.
+    tts_sample_rate: int = 24_000
+
+    #: Spoken at startup to warm each model. Short, in domain, and thrown away.
+    warm_text: str = "a shoe"
+
+
+@dataclass(frozen=True)
 class Config:
     seed: int = 17
     paths: Paths = field(default_factory=Paths)
     catalogue: CatalogueConfig = field(default_factory=CatalogueConfig)
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
+    speech: SpeechConfig = field(default_factory=SpeechConfig)
 
 
 def load_config(
@@ -121,6 +169,7 @@ def load_config(
         catalogue=config.catalogue,
         embedding=config.embedding,
         retrieval=config.retrieval,
+        speech=config.speech,
     )
 
 
@@ -208,6 +257,7 @@ def _resolve_annotation(annotation: str) -> Any:
         "ModelSpec": ModelSpec,
         "EmbeddingConfig": EmbeddingConfig,
         "RetrievalConfig": RetrievalConfig,
+        "SpeechConfig": SpeechConfig,
         "dict": dict,
         "tuple": tuple,
         "list": list,

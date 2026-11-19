@@ -19,7 +19,7 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (
 
 ```bash
 uv sync
-uv run pytest          # 196 tests, no model weights or dataset needed
+uv run pytest          # 229 tests, no model weights or dataset needed
 uv run ruff check .
 ```
 
@@ -72,7 +72,7 @@ Both print their baselines next to every number, because none of these figures c
 
 ## Planned layout
 
-Directories appear as the milestones reach them; `web/`, `speech/` and `tracing/` are still empty or absent.
+Directories appear as the milestones reach them; `web/` and `api/` are still empty or absent.
 
 ```
 src/shoesearch/   catalogue/  retrieval/  speech/  agents/  llm/  api/  tracing/
@@ -91,4 +91,6 @@ tests/
 - V0's remaining weakness is deliberate and is the point of the comparison: relative feedback naming no attribute ("same but less chunky") leaves its query unchanged, because no slot matched. Slot persistence itself was fixed in D18.
 - ~~**The first search of a process costs about 5 s**~~ **Fixed.** The CLIP text encoder loads lazily on first use, which put 5,880 ms inside the first `tool.search_text` against 7-8 ms for every later one. Anything serving a turn now calls `tools.warm()` at startup, so the first search costs 22.8 ms and the load appears as its own `encoder.warm` span outside every turn. `--no-warm` reproduces the old behaviour for comparison. A residual ~15 ms on the first search (22.8 ms against 7.7 ms steady) is first touch of the 100 MB vector array and is not worth chasing against an 8 s budget.
 - **S1 composition is measured, but no architecture can call it yet.** `ComposedSearcher` is exercised by the alpha sweep and the demo; `search_composed`, which the architecture lists among the shared tools, is not built. Composing needs a *base* item, and nothing yet resolves "those" or "the third one" to an item id, so `SessionState.liked` and `preference_summary` are declared and unwritten. V0 does refine across turns, but by accumulating slots (D18), not by composing vectors. Both wait on the M2 LLM shopper, which is the first thing that will say "that one, but in suede"; wiring S1 before then would ship a path the harness never exercises.
+- **The STT checkpoint was chosen on synthetic speech.** D21 picks faster-whisper `medium.en` on Metal (427 ms p50, 0.989 turn-weighted exact), but the audio was synthesised with Kokoro, which is cleaner than any microphone. Those accuracy numbers are a floor on the error rather than an estimate of it, so D21 stays *proposed* until the same 43 phrases are measured on recorded audio. The latency numbers are unaffected: Whisper's encoder consumes a fixed 30-second window whatever it is fed.
+- Speech bypasses the model router (D22), diverging from the "every model call goes through the router" working rule. Audio has no prompt and no tokens to count, so `stt.transcribe` and `tts.speak` emit MODEL-kind spans directly instead; they are attributed as model time, not as orchestration overhead. A hosted speech backend would have to rejoin the router, because then it would be billable.
 - Tracing depends on the OpenTelemetry SDK, which diverges from the "tracing stays framework-free" working rule (D19). Our own tracer is the source of truth and the JSONL sink has no OTel dependency; OTel is an export sink.

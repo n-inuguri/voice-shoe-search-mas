@@ -194,6 +194,12 @@ def main(argv: list[str] | None = None) -> int:
             f"   tools {rollup['tool_time_s'] * 1000:.1f} ms"
             f"   overhead {rollup['overhead_s'] * 1000:.1f} ms"
         )
+        # Reported beside the rest rather than folded into it: the warm-up
+        # cost is real and someone should see it, but it is startup and not
+        # part of any turn, so adding it to overhead would misattribute a
+        # model load as orchestration.
+        if rollup["startup_s"]:
+            print(f"  startup (warm-ups, outside every turn) {rollup['startup_s'] * 1000:.1f} ms")
         if args.otel:
             from shoesearch.tracing import console_exporter, export_to_otel
 

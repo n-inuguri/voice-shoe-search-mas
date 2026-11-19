@@ -73,8 +73,11 @@ Voice and a real baseline. A spoken session works end to end and its latency is 
 Must:
 - [ ] Confirm or drop D13 in a half-day spike before building on it: LangGraph version, license,
       Ollama streaming, tracing hooks. Measure framework overhead against the M1 span baseline
-- [ ] faster-whisper STT and an open TTS voice (check both licenses, record in `docs/licenses.md`,
-      ask before downloading over 1 GB)
+- [x] faster-whisper STT and an open TTS voice (done 2026-11-19: `src/shoesearch/speech/`,
+      `medium.en` on Metal 427 ms p50 and Kokoro at realtime factor 0.09, both behind
+      protocols with fakes; licences recorded, downloads asked for. **D21 is still
+      proposed**: the checkpoint was chosen on synthetic speech, so confirm on recorded
+      audio. D22 records that speech emits MODEL spans without passing through the router)
 - [ ] V1 end to end with push-to-talk and a minimal UI, every model call through the router
 - [x] Warm the encoder at startup, and show the cold start gone in a trace (done 2026-11-19:
       first search 5,880 ms -> 22.8 ms, load now a visible `encoder.warm` span; `--no-warm`

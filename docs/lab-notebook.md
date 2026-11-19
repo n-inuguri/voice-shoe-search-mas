@@ -12,6 +12,46 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-19: the speech module, and warm-ups were being billed as overhead
+- Question: build `src/shoesearch/speech/` on the D21 settings, and check the real models
+  work through the real interface rather than only inside the spike.
+- Setup: `WhisperSTT` (`medium.en`, mps, float16, beam 1, VAD on) and `KokoroTTS`
+  (`af_heart`) behind `SpeechToText` and `TextToSpeech` protocols, plus `Microphone` for
+  push-to-talk. One `Tracer` shared across both. 229 tests, up from 196.
+- Result:
+  - **The round trip works.** Kokoro speaks a phrase, Whisper hears it back, three for
+    three on "in leather", "I'm looking for ankle boots for women" and "with a zipper".
+    STT 416-551 ms, matching the spike's 427 ms. TTS **realtime factor 0.09** — it
+    synthesises about 11x faster than the speech plays, so the assistant can start
+    talking well before it has finished generating.
+  - **Silence costs 4 ms, not 430 ms.** VAD short-circuits before the encoder runs, so
+    the push-to-talk failure case is not just safe but nearly free. Worth knowing: it
+    means the empty-transcript path can be handled in the turn without a latency penalty.
+  - **A live bug, found by adding two more warm spans to a trace that already had one.**
+    `Tracer.rollup()` computed `wall_time_s` as the sum of *root* spans and then
+    `overhead_s = wall - model - tool`. Warm-ups are root spans by construction — that is
+    the whole point of them — and contain no model or tool span, so the entire model load
+    was being reported as **orchestration overhead**. Measured on the round trip before
+    the fix: `overhead_s` **16.36 s** against 1.92 s of actual model time.
+    `demo.py --variant v1 --trace` has been doing this since the encoder warm-up landed
+    yesterday, because it builds the tracer and *then* warms: roughly 5.6 s of encoder
+    load printed as overhead. The eval harness escaped only by accident of ordering — it
+    warms before the per-session tracers exist, so the span went to a `NullTracer`.
+  - Fix: `rollup()` separates root INTERNAL spans as **`startup_s`** and excludes them
+    from wall time. The test keys on *position*, not on the span name — an INTERNAL span
+    inside a turn is still that turn's cost. Same round trip after:
+    `startup_s` 13.59 s, `wall_time_s` 2.45 s, `overhead_s` 0.52 s.
+  - That remaining 0.52 s is itself the instrument working: all of it is in turn 1, and
+    it is `scipy.signal` being imported lazily inside `resample()`. The third lazy-import
+    cost this project has found in two days.
+- What it means / next step: **orchestration overhead is the number the whole
+  architecture comparison rests on** (H3, H6, and the D13 framework-overhead
+  subtraction), and for a day it silently included a 5.6 s model load. The pattern is now
+  three for three — CLIP encoder, Whisper checkpoint, Kokoro pipeline — so `warm_all()`
+  takes anything with a `warm()` method rather than leaving three calls to be remembered
+  separately. D22 records that STT and TTS emit MODEL spans without passing through
+  `ModelRouter`, and why. Still open: D21 is still measured only on synthetic speech.
+
 ## 2026-11-19: STT checkpoint chosen, and the documentation was wrong about the device
 - Question: which faster-whisper checkpoint should V1 listen with? M2 says "faster-whisper"
   and nothing more, and the usual advice is written for people transcribing podcasts.

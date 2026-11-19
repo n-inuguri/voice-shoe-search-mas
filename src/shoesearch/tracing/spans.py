@@ -154,17 +154,34 @@ class Tracer:
         """
         return max(0.0, span.duration_s - sum(c.duration_s for c in self.children_of(span)))
 
+    def startup_spans(self) -> list[Span]:
+        """Warm-ups: INTERNAL spans at the root, outside every turn.
+
+        ``encoder.warm``, ``stt.warm`` and ``tts.warm`` exist precisely to move
+        a model load out of the first turn, so they are roots by construction.
+        Any INTERNAL span that belongs to the work of a turn is nested inside
+        it and is not a root, which is what makes this test reliable rather
+        than a name match.
+        """
+        return [s for s in self.roots() if s.kind is SpanKind.INTERNAL]
+
     def rollup(self) -> dict:
         """Per-session totals, as the harness and run store record them."""
         turns = self.of_kind(SpanKind.TURN)
         model_spans = self.of_kind(SpanKind.MODEL)
-        wall = sum(s.duration_s for s in self.roots())
+        # Startup is separated before anything else is computed. Left in, a
+        # 5.6 s encoder warm-up lands in wall time with no model or tool span
+        # to account for it, and is therefore reported as *orchestration
+        # overhead* -- the one number the architecture comparison turns on.
+        startup = sum(s.duration_s for s in self.startup_spans())
+        wall = sum(s.duration_s for s in self.roots()) - startup
         model_time = self.total_time(SpanKind.MODEL)
         tool_time = self.total_time(SpanKind.TOOL)
         return {
             "trace_id": self.trace_id,
             "spans": len(self.spans),
             "turns": len(turns),
+            "startup_s": startup,
             "wall_time_s": wall,
             "model_time_s": model_time,
             "tool_time_s": tool_time,
