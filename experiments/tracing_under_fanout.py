@@ -200,8 +200,10 @@ def report(r: dict[str, Any]) -> bool:
     print(f"    ran off the main thread  : {r['off_main_thread']}/{r['agents']}")
     print(f"    distinct threads used    : {r['distinct_threads']}")
     print(f"    overlapping branch pairs : {r['overlaps']}")
-    print(f"    wall {r['wall_s'] * 1000:.0f} ms vs {r['serial_s'] * 1000:.0f} ms if serial"
-          f"  -> {'CONCURRENT' if r['wall_s'] < r['serial_s'] * 0.8 else 'SERIAL'}")
+    print(
+        f"    wall {r['wall_s'] * 1000:.0f} ms vs {r['serial_s'] * 1000:.0f} ms if serial"
+        f"  -> {'CONCURRENT' if r['wall_s'] < r['serial_s'] * 0.8 else 'SERIAL'}"
+    )
     print(f"    parent stack empty after : {r['stack_empty_after']}")
     print(f"    -> {'PASS' if ok else 'FAIL'}")
     return ok

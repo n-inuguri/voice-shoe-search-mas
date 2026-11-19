@@ -27,6 +27,11 @@ dev = [
 experiments = [
     "langgraph>=1.2.23",
 ]
+speech = [
+    "faster-whisper>=1.2.1",
+    "kokoro>=0.9.4",
+    "soundfile>=0.13",
+]
 
 [build-system]
 requires = ["hatchling"]

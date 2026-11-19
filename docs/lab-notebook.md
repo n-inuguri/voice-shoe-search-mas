@@ -12,6 +12,78 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-19: STT checkpoint chosen, and the documentation was wrong about the device
+- Question: which faster-whisper checkpoint should V1 listen with? M2 says "faster-whisper"
+  and nothing more, and the usual advice is written for people transcribing podcasts.
+- Setup: M5 Pro 24 GB (5 performance + 10 efficiency cores), faster-whisper 1.2.1,
+  CTranslate2 4.9.0, commit after `e5d075d`. Audio synthesised with Kokoro 82M
+  (`af_heart`, 24 kHz resampled to 16 kHz, cached under `data/cache/speech-spike`).
+  Phrases are the **scripted shopper's own**, generated from all 60 targets by
+  `eval/shopper.py`: 43 distinct utterances over 179 spoken turns, 2-9 words,
+  **median 5**, most common "in leather" x27. Bars fixed before running: p95 <= 1,000 ms
+  (12.5% of the 8 s budget), turn-weighted exact >= 0.95, and zero invented text on
+  silence under some setting. `experiments/whisper_model_choice.py`.
+- Result:
+  - **Nothing on CPU met both bars.** `small.en/int8/beam1` was fast and not accurate
+    enough (732 ms p50, exact 0.907); `medium.en/int8/beam1` was accurate and 2.5x over
+    budget (**2,521 ms** p50, exact 0.977). That looked like the whole finding.
+  - **It was not, because the documentation is wrong about this machine.** The
+    faster-whisper README lists only `cpu` and `cuda`, and CTranslate2's docs say
+    `device="auto"` always picks CPU — but the installed build prints a startup tip
+    offering an experimental Metal backend. Measured, `device="mps"` is **5.9x faster**
+    on `medium.en` (2,521 -> **427 ms** p50) and 4.2x on `small.en` (732 -> 173 ms).
+    The spike had hardcoded `device="cpu"` with a comment citing the README; the tip in
+    its own log output is what caught it.
+
+    | config | p50 | p95 | exact | by turn | WER |
+    |---|---|---|---|---|---|
+    | `small.en/mps/float16/beam1` | 173 ms | 185 ms | 0.907 | 0.955 | 0.035 |
+    | **`medium.en/mps/float16/beam1`** | **427 ms** | **463 ms** | **0.953** | **0.989** | **0.015** |
+    | `medium.en/mps/float16/beam5` | 507 ms | 563 ms | 0.953 | 0.989 | 0.015 |
+    | `medium.en/cpu/int8/beam1` | 2,521 ms | 2,582 ms | 0.977 | 0.994 | 0.005 |
+
+  - **The 30-second window is real, and it is the reason the model choice matters.**
+    The same words padded with silence to 1 s, 3 s, 10 s and 25 s cost 426 / 442 / 442 /
+    442 ms on `medium.en/mps`. **25x the audio for 4% more time**: Whisper's encoder
+    takes a fixed 3000-frame mel window, so at our median 1.88 s clip the encoder is
+    nearly the whole cost and the decoder is rounding error. That is why `small.en` is
+    2.5x faster rather than marginally faster — it is a 12-layer d=768 encoder against
+    24-layer d=1024, a 3.6x ratio that the measured 2.5x roughly tracks.
+  - **Weighting by how often a phrase is said changes the ranking**, and it did so in the
+    direction that favours the cheap model. Unweighted, `small.en` scores 0.907 and fails
+    the bar; weighted by the 179 spoken turns it scores **0.955** and passes, because its
+    failures land on rare phrases ("in mesh" x4, "in faux leather" x2) rather than on
+    "in leather" x27. The per-phrase rate was answering a question nobody asked.
+  - **One of `medium.en`'s two "errors" is not an error.** It renders "firstwalker" as
+    "First Walker", which is what a person says; the solid spelling is a Zappos
+    catalogue artifact. Scoring is deliberately left strict so this stays visible,
+    because **V0 matches slot values as strings** and will miss a spoken "first walker"
+    for the same reason. That is a pilot bug found early, not a transcription problem.
+    The genuine misses were "in mesh" -> "in MASH" and "in cork" -> "in Quark".
+  - **Every checkpoint invents text on silence, and VAD suppresses all of it.** With
+    `vad_filter=False`, two seconds of digital silence produced "You", "." or
+    "Thank you." depending on configuration, and a -80 dB noise floor produced
+    "Thank you." With `vad_filter=True`, **every** configuration returned nothing, in
+    8 of 8 probes. Push-to-talk makes this routine rather than exotic: releasing the key
+    early hands the model exactly this input.
+  - `int8_float16` on MPS resolves to plain `float16` — CTranslate2 says so in a warning,
+    and the timings confirm it at 426 ms against 427 ms. Quoted as corroboration that the
+    harness measures what it claims to.
+  - Model load is **0.8-1.3 s**, and the first transcription after a load is slower than
+    the rest. The same shape as the CLIP encoder (2026-11-19, above), so STT needs the
+    same `warm()` treatment at startup rather than inside the shopper's first turn.
+- What it means / next step: **D21 proposed — `medium.en`, `device="mps"`,
+  `compute_type="float16"`, `beam_size=1`, `vad_filter=True`.** 427 ms p50 is 5.3% of the
+  8 s budget, and the accuracy gap to the best CPU configuration is one word, "cork", in
+  one phrase spoken once in 179 turns — not worth 2.1 seconds. `beam_size=5` buys nothing
+  here (identical accuracy, +80 ms), which is what short utterances predict.
+  **Caveat that gates the decision: this is synthetic speech.** Kokoro is cleaner than any
+  microphone, so these accuracy numbers are a floor on the error, not an estimate of it.
+  D21 stays proposed until the same 43 phrases are measured on recorded audio. MPS also
+  puts STT on the same device as CLIP and Ollama; within a turn they run in sequence, so
+  no contention was measured, but a streaming or barge-in design (D9 stretch) would
+  revisit that.
+
 ## 2026-11-19: the cold start is gone, and it was three costs rather than one
 - Question: remove the 5 s first-search cost carried into M2 from M1, and show it gone in
   a trace. Every first-turn latency number in the M2 pilot is distorted until it is.

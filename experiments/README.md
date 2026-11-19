@@ -51,8 +51,14 @@ for the same reason.
 |---|---|---|
 | `langgraph_overhead.py` | What does LangGraph cost per turn, and can it hide a model call? | +0.80 ms/turn, router chokepoint intact — D13 confirmed |
 | `tracing_under_fanout.py` | Does the tracer attribute parents correctly when branches run at once? | No: 1 of 4. Per-branch tracer views fix it — D20 |
+| `whisper_model_choice.py` | Which faster-whisper checkpoint can V1 afford to listen with? | `medium.en` on MPS: 427 ms p50, 0.989 turn-weighted exact — D21 |
 
 ```bash
 uv run --extra experiments python experiments/langgraph_overhead.py
 uv run --extra experiments python experiments/tracing_under_fanout.py
+uv run --extra speech python experiments/whisper_model_choice.py
 ```
+
+`whisper_model_choice.py` uses the `speech` extra rather than `experiments`, because
+`src/shoesearch/speech/` is about to import faster-whisper and Kokoro for real. The
+convention above applies to dependencies still on trial; these two passed.
