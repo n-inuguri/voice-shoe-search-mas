@@ -71,8 +71,11 @@ Carried into M2 from M1:
 Voice and a real baseline. A spoken session works end to end and its latency is measured.
 
 Must:
-- [ ] Confirm or drop D13 in a half-day spike before building on it: LangGraph version, license,
-      Ollama streaming, tracing hooks. Measure framework overhead against the M1 span baseline
+- [x] Confirm or drop D13 in a half-day spike before building on it (done 2026-11-19:
+      **confirmed**. langgraph 1.2.23, MIT, 32 MB over 34 permissive packages; overhead
+      +0.80 ms per turn, 0.010% of the 8 s budget; the router chokepoint holds. The spike
+      also found the M1 tracer is wrong under fan-out — 1 of 4 spans parented — recorded
+      as D20, to land before V2)
 - [x] faster-whisper STT and an open TTS voice (done 2026-11-19: `src/shoesearch/speech/`,
       `medium.en` on Metal 427 ms p50 and Kokoro at realtime factor 0.09, both behind
       protocols with fakes; licences recorded, downloads asked for. **D21 is still
