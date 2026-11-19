@@ -329,6 +329,25 @@ def test_speech_is_not_mistaken_for_silence() -> None:
     assert not loud.is_silent
 
 
+def test_an_empty_room_counts_as_silence() -> None:
+    """The regression that found the threshold was calibrated wrong.
+
+    ``SILENCE_RMS`` began at 1e-3. The built-in microphone reads about 0.0020
+    on an empty room, so a take with nothing said passed the check and went to
+    the model anyway -- the guard was present and inert. Measured speech sits
+    around 0.047, so the room floor must land on the silent side.
+    """
+    room_tone = Recording(speech_like(1.0, amplitude=0.002), RATE)
+    assert room_tone.is_silent, "an empty room must not read as speech"
+
+
+def test_the_threshold_sits_between_the_room_and_a_voice() -> None:
+    """Both margins are asserted, so moving the constant breaks a test rather
+    than silently disabling the check at one end or the other."""
+    room, voice = 0.0020, 0.047
+    assert room * 2 < SILENCE_RMS < voice / 2
+
+
 def test_clipping_is_detectable() -> None:
     """Input at the rail transcribes badly and silently; surface it instead."""
     clipped = Recording(np.ones(RATE, dtype=np.float32), RATE)

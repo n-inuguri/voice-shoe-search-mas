@@ -26,7 +26,19 @@ from shoesearch.config import Config, SpeechConfig
 #: Below this RMS a recording is treated as nothing having been said. Whisper
 #: with ``vad_filter`` would also return nothing, but catching it here saves a
 #: ~430 ms model call to be told what the microphone already knew.
-SILENCE_RMS = 1e-3
+#:
+#: **Measured, not guessed, because the guess was wrong.** This started at
+#: 1e-3, which looked like a safely small number. The built-in microphone on
+#: this machine reads **0.0020** on an empty room, so an empty room counted as
+#: speech and the check did nothing. Speech reads about **0.047**, a factor of
+#: 23 higher, and 0.01 is the geometric middle of that gap: roughly 5x above
+#: the noise floor and 5x below speech.
+#:
+#: A fixed threshold is still an assumption about one microphone in one room.
+#: ``experiments/record_utterances.py`` measures the actual noise floor at
+#: startup and says so if it is close to this value, rather than letting a
+#: noisy room quietly disable the check again.
+SILENCE_RMS = 0.01
 
 
 @dataclass

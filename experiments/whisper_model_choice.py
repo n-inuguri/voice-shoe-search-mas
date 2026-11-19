@@ -184,6 +184,27 @@ def synthesise(phrases: Sequence[str], cache_dir: Path, voice: str) -> dict[str,
     return clips
 
 
+def load_recorded(phrases: Sequence[str], recordings_dir: Path) -> dict[str, np.ndarray]:
+    """Load real takes gathered by ``record_utterances.py``.
+
+    This is the pass that settles D21. Synthetic speech ranks latency fine --
+    the encoder window is fixed, so it cannot tell the difference -- but it
+    cannot rank accuracy, because it has no accent, no room and no breath.
+
+    Phrases with no take are **left out rather than substituted**: scoring a
+    mix of recorded and synthesised audio would produce one number meaning two
+    different things, which is worse than scoring fewer phrases.
+    """
+    from shoesearch.speech.stt import load_wav
+
+    clips: dict[str, np.ndarray] = {}
+    for phrase in phrases:
+        path = recordings_dir / f"{_slug(phrase)}.wav"
+        if path.exists():
+            clips[phrase] = load_wav(path, SAMPLE_RATE)
+    return clips
+
+
 def _resample(audio: np.ndarray, source_rate: int, target_rate: int) -> np.ndarray:
     """24 kHz from Kokoro to the 16 kHz Whisper expects.
 
@@ -435,9 +456,12 @@ def probe_threads(
 # --- reporting --------------------------------------------------------------
 
 
-def summarise(results: Sequence[Scored], budget_ms: float, exact_bar: float) -> None:
+def summarise(
+    results: Sequence[Scored], budget_ms: float, exact_bar: float, source: str = "synthetic"
+) -> None:
     print("\n" + "=" * 78)
-    print("TRANSCRIPTION, 43 distinct shopper utterances, synthetic speech")
+    count = results[0].total if results else 0
+    print(f"TRANSCRIPTION, {count} distinct shopper utterances, {source} speech")
     print("=" * 78)
     print(
         f"{'config':38} {'load':>7} {'p50':>8} {'p95':>8} "
@@ -486,6 +510,13 @@ def main() -> int:
         help="only sweep CPU thread counts, to check the default is not the bottleneck",
     )
     parser.add_argument("--device", default="", help="restrict the grid to 'cpu' or 'mps'")
+    parser.add_argument(
+        "--audio",
+        choices=("synthetic", "recorded"),
+        default="synthetic",
+        help="synthetic speaks the phrases with Kokoro; recorded uses the takes from "
+        "record_utterances.py, which is what moves D21 from proposed to agreed",
+    )
     args = parser.parse_args()
 
     config = load_config()
@@ -504,12 +535,32 @@ def main() -> int:
     most = counts_by_phrase.most_common(3)
     print("  most common: " + ", ".join(f'"{p}" x{c}' for p, c in most))
 
-    cache = config.paths.cache_dir / "speech-spike"
-    print(f"synthesising with Kokoro into {cache} ...")
-    clips = synthesise(phrases, cache, args.voice)
-    durations = [len(c) / SAMPLE_RATE for c in clips.values()]
+    if args.audio == "recorded":
+        recordings = config.paths.data_dir / "recordings"
+        print(f"loading recorded takes from {recordings} ...")
+        clips = load_recorded(phrases, recordings)
+        if not clips:
+            print(
+                "  no recordings found. Gather them first:\n"
+                "    uv run --extra speech python experiments/record_utterances.py"
+            )
+            return 1
+        # Only score phrases that have a take. Padding the rest with
+        # synthesised audio would give one number meaning two things.
+        phrases = [p for p in phrases if p in clips]
+        covered = sum(counts_by_phrase[p] for p in phrases)
+        print(
+            f"  {len(clips)} takes, covering {covered} of {spoken} spoken turns "
+            f"({covered / spoken:.0%})"
+        )
+    else:
+        cache = config.paths.cache_dir / "speech-spike"
+        print(f"synthesising with Kokoro into {cache} ...")
+        clips = synthesise(phrases, cache, args.voice)
+
+    durations = [len(clips[p]) / SAMPLE_RATE for p in phrases]
     print(
-        f"  {len(clips)} clips, {min(durations):.2f}-{max(durations):.2f} s, "
+        f"  {len(phrases)} clips, {min(durations):.2f}-{max(durations):.2f} s, "
         f"median {statistics.median(durations):.2f} s"
     )
 
@@ -568,7 +619,7 @@ def main() -> int:
         silences[runner.label] = probe_silence(runner)
         del runner
 
-    summarise(results, args.budget_ms, args.exact_bar)
+    summarise(results, args.budget_ms, args.exact_bar, source=args.audio)
 
     print("\n" + "=" * 78)
     print("IS THE ENCODER WINDOW REALLY FIXED? same words, padded with silence")
@@ -610,11 +661,19 @@ def main() -> int:
         f"exact {best.exact_rate:.3f} by phrase / {best.turn_exact_rate:.3f} by turn, "
         f"WER {best.wer:.3f}"
     )
-    print(
-        "\nClean synthetic speech only. These accuracy numbers are a floor on the\n"
-        "error, not an estimate of it: confirm on recorded audio before D21 moves\n"
-        "from proposed to agreed."
-    )
+    if args.audio == "synthetic":
+        print(
+            "\nClean synthetic speech only. These accuracy numbers are a floor on the\n"
+            "error, not an estimate of it: confirm on recorded audio before D21 moves\n"
+            "from proposed to agreed.\n"
+            "  uv run --extra speech python experiments/record_utterances.py"
+        )
+    else:
+        print(
+            "\nRecorded speech, one speaker. This is what D21 was waiting for, and it\n"
+            "ranks accuracy honestly -- but one voice in one room is not a claim about\n"
+            "speakers in general. Say so wherever these numbers are quoted."
+        )
     return 0
 
 

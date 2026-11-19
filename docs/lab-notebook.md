@@ -12,6 +12,37 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-19: the recorder, and a silence check that was present but inert
+- Question: build the script that gathers real spoken takes, so D21 can stop resting on
+  Kokoro's synthetic speech.
+- Setup: `experiments/record_utterances.py` over the same 43 phrases, writing 16 kHz mono
+  WAVs to `data/recordings/` (gitignored; the takes are personal voice data and never
+  leave the machine). `whisper_model_choice.py --audio recorded` scores them. Built-in
+  MacBook Pro microphone, device 1 of 4. 231 tests, up from 229.
+- Result:
+  - The capture path works: 16,005 samples for a 1.00 s take at 16 kHz, float32.
+  - **The silence guard was inert, and only measuring found it.** `SILENCE_RMS` was set
+    to `1e-3` — a number that looked safely small and was never checked against a
+    microphone. Measured on an empty room: **rms 0.0020**, i.e. *above* the threshold, so
+    a take with nothing said would have been accepted as speech and sent to the model.
+    The check existed, read correctly, and did nothing.
+  - Calibrated against both ends rather than re-guessed. Measured over the 43 synthetic
+    clips, speech is **rms 0.047** (median; range 0.045-0.051), against a room floor of
+    0.0020 — a factor of **23**. `SILENCE_RMS` is now **0.01**, the geometric middle:
+    ~5x above the room, ~5x below speech. The room now reads as silence (0.0031 < 0.01).
+  - The constant is still an assumption about one microphone in one room, so the recorder
+    **measures the actual noise floor at startup** and refuses to continue if it sits
+    above the threshold, rather than letting a noisy room disable the check again. It
+    also reports speech-to-room headroom as a multiple and warns below 5x.
+  - Two tests pin it from both sides: an empty room must read as silent, and the
+    threshold must sit between `2 x room` and `speech / 2`. Moving the constant now
+    breaks a test rather than quietly disabling the guard at one end.
+- What it means / next step: this is the third time in two days that a plausible-looking
+  constant or claim survived until something measured it — the CPU-only device claim, the
+  warm-ups billed as overhead, now a silence threshold below the noise floor. None of the
+  three would have been caught by reading the code. The recorder is ready; D21 moves to
+  agreed or changes once the takes exist.
+
 ## 2026-11-19: the speech module, and warm-ups were being billed as overhead
 - Question: build `src/shoesearch/speech/` on the D21 settings, and check the real models
   work through the real interface rather than only inside the spike.

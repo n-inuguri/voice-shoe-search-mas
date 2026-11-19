@@ -19,7 +19,7 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (
 
 ```bash
 uv sync
-uv run pytest          # 229 tests, no model weights or dataset needed
+uv run pytest          # 231 tests, no model weights or dataset needed
 uv run ruff check .
 ```
 
