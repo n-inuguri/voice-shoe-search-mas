@@ -121,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     attributes = load_attributes(config)
     tools = CatalogueTools.for_model(config, spec)
 
+    # Warm before the first session, not inside it. Otherwise session one
+    # carries the whole encoder load and its first-turn latency is ~5 s of
+    # model loading, which would poison the p50 and p95 this run reports.
+    print(f"warming the text encoder: {tools.warm() * 1000:.0f} ms (outside every session)")
+
     if TARGETS_PATH.exists() and not args.resample:
         targets = load_targets(TARGETS_PATH)
         print(f"targets: {len(targets)} from {TARGETS_PATH.name}")

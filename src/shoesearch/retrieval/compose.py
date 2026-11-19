@@ -27,6 +27,7 @@ specific failure this file exists to make measurable.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -34,7 +35,7 @@ from functools import cached_property
 import numpy as np
 
 from shoesearch.config import Config, ModelSpec
-from shoesearch.retrieval.search import ImageIndex, SearchResult
+from shoesearch.retrieval.search import WARM_TEXT, ImageIndex, SearchResult
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,22 @@ class ComposedSearcher:
             device=self.config.embedding.device,
             precision=self.config.embedding.precision,
         )
+
+    @property
+    def is_warm(self) -> bool:
+        return "encoder" in self.__dict__
+
+    def warm(self) -> float:
+        """Build the text encoder and run one throwaway encode. Returns seconds.
+
+        Same reasoning as ``TextToImageSearcher.warm``; see that docstring for
+        the three costs this removes. Note that a ``ComposedSearcher`` built
+        alongside a searcher holds its *own* encoder, so warming one does not
+        warm the other.
+        """
+        started = time.perf_counter()
+        self.embed_feedback([WARM_TEXT])
+        return time.perf_counter() - started
 
     def embed_feedback(self, texts: Sequence[str]) -> np.ndarray:
         return self.encoder.encode_texts(list(texts))

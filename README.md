@@ -19,7 +19,7 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (
 
 ```bash
 uv sync
-uv run pytest          # 182 tests, no model weights or dataset needed
+uv run pytest          # 196 tests, no model weights or dataset needed
 uv run ruff check .
 ```
 
@@ -89,6 +89,6 @@ tests/
 - The go/no-go pass bar agreed in D15 was miscalibrated: its recall target sat above what a perfect attribute matcher could score. The miss is recorded rather than quietly moved, and D17 is the agreed replacement.
 - FAISS and PyTorch cannot share a process on this machine, so exact numpy search is the default (D16). Rankings are identical; the cost is 0.26 ms per search.
 - V0's remaining weakness is deliberate and is the point of the comparison: relative feedback naming no attribute ("same but less chunky") leaves its query unchanged, because no slot matched. Slot persistence itself was fixed in D18.
-- **The first search of a process costs about 5 s**, against 7-8 ms for every one after it: the CLIP text encoder loads lazily on first use. Found by the trace. The encoder needs warming at startup before the M2 latency targets mean anything.
+- ~~**The first search of a process costs about 5 s**~~ **Fixed.** The CLIP text encoder loads lazily on first use, which put 5,880 ms inside the first `tool.search_text` against 7-8 ms for every later one. Anything serving a turn now calls `tools.warm()` at startup, so the first search costs 22.8 ms and the load appears as its own `encoder.warm` span outside every turn. `--no-warm` reproduces the old behaviour for comparison. A residual ~15 ms on the first search (22.8 ms against 7.7 ms steady) is first touch of the 100 MB vector array and is not worth chasing against an 8 s budget.
 - **S1 composition is measured, but no architecture can call it yet.** `ComposedSearcher` is exercised by the alpha sweep and the demo; `search_composed`, which the architecture lists among the shared tools, is not built. Composing needs a *base* item, and nothing yet resolves "those" or "the third one" to an item id, so `SessionState.liked` and `preference_summary` are declared and unwritten. V0 does refine across turns, but by accumulating slots (D18), not by composing vectors. Both wait on the M2 LLM shopper, which is the first thing that will say "that one, but in suede"; wiring S1 before then would ship a path the harness never exercises.
 - Tracing depends on the OpenTelemetry SDK, which diverges from the "tracing stays framework-free" working rule (D19). Our own tracer is the source of truth and the JSONL sink has no OTel dependency; OTel is an export sink.

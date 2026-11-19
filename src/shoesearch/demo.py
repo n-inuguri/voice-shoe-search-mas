@@ -121,6 +121,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--otel", action="store_true", help="also export the trace to the OTel console exporter"
     )
+    parser.add_argument(
+        "--no-warm",
+        action="store_true",
+        help="skip warming the text encoder, so the cold start lands in the first turn instead "
+        "(use with --trace to show the difference the warm-up makes)",
+    )
     args = parser.parse_args(argv)
 
     if args.model not in config.embedding.models:
@@ -141,6 +147,14 @@ def main(argv: list[str] | None = None) -> int:
 
     tracer = Tracer() if (args.trace or args.otel) else None
     tools = CatalogueTools.for_model(config, spec, tracer=tracer)
+
+    # Warm before any turn runs, or the encoder load lands inside the first
+    # search and distorts every first-turn number. --no-warm keeps the old
+    # behaviour available so the two traces can be compared.
+    if args.no_warm:
+        print("encoder:   NOT warmed (--no-warm); the first search will pay the load")
+    else:
+        print(f"encoder:   warmed in {tools.warm() * 1000:.0f} ms (before any turn)")
 
     if args.variant in ("all", "v0"):
         vocabulary = Vocabulary.from_catalogue(config)

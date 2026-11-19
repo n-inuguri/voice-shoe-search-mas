@@ -61,6 +61,34 @@ class CatalogueTools:
         index = ImageIndex.for_model(config, spec)
         return cls(index, TextToImageSearcher(index, spec, config), config, tracer=tracer)
 
+    def warm(self) -> float:
+        """Load the text encoder before any shopper arrives. Returns seconds.
+
+        Anything that serves a turn calls this at startup. Without it the first
+        ``search_text`` of the process carries the whole encoder load: measured
+        at 5,136 ms against 7-8 ms for every later search, which would land
+        inside the first turn and distort every first-turn latency number the
+        M2 pilot reports.
+
+        It emits its own span, so a trace *shows* the cost moved to startup
+        rather than merely not showing it inside the turn. An absent
+        ``encoder.warm`` span and a 5-second first search are then
+        distinguishable from a warm one, which a disappearing cost would not
+        be.
+        """
+        with self.tracer.span(
+            "encoder.warm",
+            SpanKind.INTERNAL,
+            **{"encoder.model": self.searcher.spec.label, "encoder.was_warm": self.is_warm},
+        ) as span:
+            elapsed = self.searcher.warm()
+            span.set(**{"encoder.warm_s": elapsed})
+            return elapsed
+
+    @property
+    def is_warm(self) -> bool:
+        return self.searcher.is_warm
+
     def search_text(self, text: str, top_k: int = 10, exclude: Sequence[str] = ()) -> SearchResult:
         with self.tracer.span("tool.search_text", SpanKind.TOOL, **{"tool.top_k": top_k}) as span:
             result = self.searcher.search(text, top_k=top_k, exclude=exclude)

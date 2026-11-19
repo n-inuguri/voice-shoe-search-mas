@@ -12,6 +12,36 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-19: the cold start is gone, and it was three costs rather than one
+- Question: remove the 5 s first-search cost carried into M2 from M1, and show it gone in
+  a trace. Every first-turn latency number in the M2 pilot is distorted until it is.
+- Setup: M5 Pro 24 GB, MPS, fp32, fashion checkpoint (Marqo-FashionCLIP), 50,066 vectors.
+  `tools.warm()` called at startup by `shoesearch.demo` and `eval/run_harness.py`;
+  `--no-warm` keeps the old behaviour for comparison. 196 tests.
+- Result:
+  - **It was never one cost.** Measured separately: building `ClipEncoder` and moving
+    weights to MPS **6,859 ms**; the first encode at a given token-tensor shape **30-100
+    ms**, because MPS compiles a kernel per shape; every later encode at that shape
+    **5-8 ms**. Constructing the encoder alone would have left the second cost inside the
+    shopper's first turn, so `warm()` runs one throwaway query as well as building.
+  - **Per-shape, not per-process.** `n=1` first call 98 ms then 7.5 ms; `n=3` first 32 ms
+    then 8.1 ms; `n=5` first 104 ms then 11.0 ms; back to `n=3` 7.0 ms. So the warm-up
+    only helps the shape it used. An online turn always encodes exactly one string, so
+    warming at `n=1` covers every shopper turn completely. `search_many` (offline eval)
+    pays once per new batch size and is deliberately left alone.
+  - **Before and after, same trace view.** First `tool.search_text`: **5,880 ms** with
+    `--no-warm`, **22.8 ms** warmed — about 258x. The load now appears as its own
+    `encoder.warm` root span of 5,612 ms, outside every turn.
+  - **Visible, not merely absent.** The span is the point: without it, a warmed run and a
+    run where the encoder never loaded look identical from inside a turn. A test pins
+    this, and another pins that `encoder.warm` ends before `tool.search_text` starts.
+  - A residual remains and is recorded rather than rounded away: the first search after
+    warming is **22.8 ms** against **7.7 ms** steady. That is first touch of the 100 MB
+    vector array, not the encoder. Against an 8 s budget it is not worth chasing.
+- What it means / next step: first-turn latency in the M2 pilot now measures the system
+  rather than a model loading. The M1 caveat that "the first search of a process costs
+  5 s" is retired. Next M2 item: faster-whisper STT and an open TTS voice.
+
 ## 2026-11-19: D13 confirmed, and the spike found the tracer is wrong under fan-out
 - Question: confirm or drop LangGraph for V1 to V4 before building on it (D13). Four
   sub-questions from the M2 checklist: version, licence, Ollama streaming, tracing hooks,

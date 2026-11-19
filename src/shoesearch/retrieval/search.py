@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -202,11 +203,18 @@ class ImageIndex:
         return self.search_vector(query, top_k=top_k, exclude=exclude, strategy="image_to_image")
 
 
+#: The throwaway query used to warm a text encoder. Content is irrelevant;
+#: only the resulting token tensor shape matters, so it is kept short.
+WARM_TEXT = "a shoe"
+
+
 class TextToImageSearcher:
     """Text to image over one index, using that index's own text encoder.
 
     The encoder is loaded lazily and only when a query must actually be
-    embedded, so tests and tools that pass vectors never pay for it.
+    embedded, so tests and tools that pass vectors never pay for it. Anything
+    serving a shopper should therefore call :meth:`warm` at startup, or the
+    first shopper of the process pays that cost inside their first turn.
     """
 
     def __init__(self, index: ImageIndex, spec: ModelSpec, config: Config) -> None:
@@ -223,6 +231,40 @@ class TextToImageSearcher:
             device=self.config.embedding.device,
             precision=self.config.embedding.precision,
         )
+
+    @property
+    def is_warm(self) -> bool:
+        """Has the encoder been built yet? Reads the cache without filling it."""
+        return "encoder" in self.__dict__
+
+    def warm(self) -> float:
+        """Build the text encoder and run one throwaway query. Returns seconds.
+
+        Idempotent: a second call finds the encoder cached and costs a normal
+        query.
+
+        **Why a query and not just the constructor.** Measured on an M5 Pro,
+        fashion checkpoint, the cold path is three separate costs:
+
+        * building ``ClipEncoder`` and moving weights to MPS -- about 6,900 ms,
+        * the first encode at a given token-tensor shape -- 30 to 100 ms,
+          because MPS compiles a kernel per shape,
+        * every later encode at that shape -- 5 to 8 ms.
+
+        Constructing alone would leave the second cost in the shopper's first
+        turn. One query removes it for the ``n = 1`` shape, which is the only
+        shape an online turn ever uses: :meth:`search` always encodes exactly
+        one string.
+
+        :meth:`search_many` does not benefit. Each new batch size pays its own
+        kernel compilation once, so a 2,000-query benchmark pays 30 to 100 ms
+        at its first batch and nothing after. That is offline work with no
+        latency target, so it is left alone deliberately rather than warmed
+        across shapes that would be guesswork anyway.
+        """
+        started = time.perf_counter()
+        self.embed_queries([WARM_TEXT])
+        return time.perf_counter() - started
 
     def embed_queries(self, texts: Sequence[str]) -> np.ndarray:
         return self.encoder.encode_texts(list(texts))

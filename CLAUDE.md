@@ -60,8 +60,9 @@ equally. S1 composition roughly doubles both baselines, so refinement is the mec
 feature. Full numbers in `docs/lab-notebook.md`; decisions D14 to D19 in `docs/decisions.md`.
 
 Carried into M2 from M1:
-- Warm the CLIP text encoder at startup. The first search of a process costs 5,136 ms against
-  7-8 ms thereafter, which would distort every first-turn latency measurement.
+- ~~Warm the CLIP text encoder at startup.~~ Done 2026-11-19. It was three costs, not one:
+  encoder construction, a first encode per token-tensor shape (MPS compiles per shape), then
+  steady state. `tools.warm()` does both halves at the `n=1` shape every online turn uses.
 - V1 still runs a literal fake LLM, and the shopper is still scripted, so no V0-versus-V1 number
   means anything about agents yet. Both caveats print with the harness output.
 
@@ -75,7 +76,9 @@ Must:
 - [ ] faster-whisper STT and an open TTS voice (check both licenses, record in `docs/licenses.md`,
       ask before downloading over 1 GB)
 - [ ] V1 end to end with push-to-talk and a minimal UI, every model call through the router
-- [ ] Warm the encoder at startup, and show the cold start gone in a trace
+- [x] Warm the encoder at startup, and show the cold start gone in a trace (done 2026-11-19:
+      first search 5,880 ms -> 22.8 ms, load now a visible `encoder.warm` span; `--no-warm`
+      reproduces the old behaviour)
 - [ ] LLM shopper simulator v1, a different model family from the system's own (D8), behind the
       existing `Shopper` protocol
 - [ ] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
