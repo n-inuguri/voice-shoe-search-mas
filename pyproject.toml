@@ -24,6 +24,9 @@ dev = [
     "pytest-asyncio>=0.25",
     "ruff>=0.8",
 ]
+experiments = [
+    "langgraph>=1.2.23",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -45,6 +45,7 @@ Read these before doing anything: `docs/architecture/architecture.md`, `docs/dec
 src/shoesearch/   catalogue/  retrieval/  speech/  agents/  llm/  api/  tracing/
 web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
+experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
 docs/             architecture/, decisions.md, plan.md, licenses.md, lab-notebook.md
 tests/

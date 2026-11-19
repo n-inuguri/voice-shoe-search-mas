@@ -12,6 +12,53 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-19: D13 confirmed, and the spike found the tracer is wrong under fan-out
+- Question: confirm or drop LangGraph for V1 to V4 before building on it (D13). Four
+  sub-questions from the M2 checklist: version, licence, Ollama streaming, tracing hooks,
+  plus framework overhead against the M1 span baseline.
+- Setup: `experiments/langgraph_overhead.py` and `experiments/tracing_under_fanout.py`, langgraph 1.2.23 +
+  langchain-core 1.8.3, Python 3.12.13, added as an optional `spike` extra so main
+  dependencies stay clean until the decision lands. Overhead measured with `FakeLLM` and
+  in-memory `StubTools` so that model and retrieval time go to ~0 and a turn is almost
+  entirely orchestration: 40 sessions x 3 turns per variant, 3 warm-up sessions discarded,
+  same prompts, same parser, same router, same tools for both. Commit: this one.
+- Result:
+  - **Licence clean.** MIT, 32 MB over 34 packages, every one permissive, read from each
+    installed `METADATA` rather than a web page. `langgraph-api` (Elastic-2.0) is **not**
+    in the tree. `langsmith` arrives transitively; verified inert by default
+    (`tracing_is_enabled()` False, needs an env var *and* an API key) and pinned off anyway.
+  - **Router chokepoint holds.** Graph nodes call `ModelRouter.complete` directly. No
+    LangChain model object is involved, so D10's span, the token count and the future spend
+    cap all survive. A chunked backend behind the router works unchanged, which is the shape
+    the real Ollama backend takes.
+  - **Overhead is negligible in absolute terms: +0.80 ms per turn** (p50; p95 +0.87 ms),
+    against an 8 s budget to results = **0.010%**. Graph compilation is 0.4 ms once per
+    process. Span count identical at 13 per session, so nothing is hidden.
+  - **The multiplier is not worth quoting.** The same runs reported 36.6x and 55.5x on
+    repeats, because the plain-Python baseline is 15-23 microseconds and the ratio is
+    denominator noise. The absolute delta is stable at ~0.80 ms. Quote the millisecond.
+  - **The real find: the M1 tracer is silently wrong under fan-out.** A V3-shaped graph
+    (orchestrator to four concurrent specialists) parented only **1 of 4** agent spans to
+    the turn span. True in *both* modes: sync nodes (LangGraph ran them on 4 OS threads)
+    and async nodes (1 thread, interleaved at await points). So it is not a threading bug —
+    a single explicit parent stack cannot survive concurrency of any kind. The spans still
+    appear; only the tree is wrong, which is the failure mode that would have quietly
+    falsified H3, H6 and the D13 overhead subtraction itself.
+  - **The remedy is proven, not just proposed.** A per-branch tracer view — own stack,
+    shared span list, seeded at an explicit parent — gives **4 of 4** in both modes while
+    keeping the concurrency win (54-64 ms wall against 200 ms serial, ~3.4x). Recorded as
+    D20.
+  - A probe bug worth recording: the first async run looked *serial* (221 ms vs 200 ms) and
+    correctly parented. Both were artifacts of `time.sleep` inside an async node blocking
+    the event loop. With `await asyncio.sleep` the async path is concurrent and fails
+    parentage exactly like the sync path. The apparent PASS was the measurement, not the
+    system — the fifth time this project's own instrument has been the thing that was wrong.
+- What it means / next step: **D13 is confirmed**; build V1 to V4 on LangGraph. D20 (the
+  per-branch tracer view) must land **before V2**, not before V1, because V1 is linear and
+  unaffected. Re-measure overhead in the M2 pilot once real Ollama calls and streaming are
+  in: 0.80 ms is negligible next to a multi-second local model, and that is the comparison
+  that will actually be published.
+
 ## 2026-11-18: trace spans, and a 5-second cold start they found immediately
 - Question: can a turn's latency be attributed to model calls, tool calls and
   orchestration separately (D10)? That subtraction is what CLAUDE.md asks for, what H3
