@@ -152,6 +152,35 @@ class SpeechConfig:
 
 
 @dataclass(frozen=True)
+class LLMConfig:
+    """The local model the agent variants think with.
+
+    ``qwen3:8b``, measured against ``qwen2.5:3b`` on V1's own two prompts
+    (D26). Both are affordable -- 1.1 s and 0.6 s for a turn's two calls,
+    against an 8 s budget -- so the choice was made on behaviour, and the
+    smaller model got the turn wrong in both halves: asked to refine with
+    "something with a zipper" it called ``search_similar`` and dropped the
+    zipper, then reported "only two shoes" when it had been handed ten. A
+    confident false claim about the catalogue is the specific failure this
+    project measures, so the 3b model is not a cheaper version of the 8b one.
+
+    ``qwen3`` is a reasoning model and ``think`` is off: a ``<think>`` block
+    breaks the tool-call parser and would be read aloud to the shopper.
+
+    ``shopper_model`` is a **different family** on purpose (D8). A simulated
+    shopper sharing a family with the system under test would flatter it.
+    """
+
+    model: str = "qwen3:8b"
+    host: str = "http://localhost:11434"
+    #: D8: the simulated shopper must not be the system's own model.
+    shopper_model: str = "llama3.2-vision:11b"
+    #: Greedy. A variant that answers differently each run cannot be compared.
+    temperature: float = 0.0
+    timeout_s: float = 120.0
+
+
+@dataclass(frozen=True)
 class Config:
     seed: int = 17
     paths: Paths = field(default_factory=Paths)
@@ -159,6 +188,7 @@ class Config:
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
     speech: SpeechConfig = field(default_factory=SpeechConfig)
+    llm: LLMConfig = field(default_factory=LLMConfig)
 
 
 def load_config(
@@ -181,6 +211,7 @@ def load_config(
         embedding=config.embedding,
         retrieval=config.retrieval,
         speech=config.speech,
+        llm=config.llm,
     )
 
 
@@ -269,6 +300,7 @@ def _resolve_annotation(annotation: str) -> Any:
         "EmbeddingConfig": EmbeddingConfig,
         "RetrievalConfig": RetrievalConfig,
         "SpeechConfig": SpeechConfig,
+        "LLMConfig": LLMConfig,
         "dict": dict,
         "tuple": tuple,
         "list": list,

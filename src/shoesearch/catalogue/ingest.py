@@ -26,6 +26,7 @@ import datetime as dt
 import hashlib
 import sqlite3
 import sys
+import urllib.parse
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
@@ -138,7 +139,7 @@ def build_items(
         if len(parts) < 4:
             # Not Category/SubCategory/Brand/file.jpg; skip rather than guess.
             continue
-        category, sub_category, brand = parts[0], parts[1], parts[2]
+        category, sub_category, brand = parts[0], parts[1], _unquote_path_part(parts[2])
         cid, product_id, colour_id = cid_from_filename(path.name)
 
         # A CID shared by several images gets a stable, suffixed item id.
@@ -167,6 +168,18 @@ def build_items(
 
     duplicate_cids = sum(1 for count in cid_counts.values() if count > 1)
     return items, duplicate_cids
+
+
+def _unquote_path_part(value: str) -> str:
+    """Undo the percent-encoding UT Zappos50K uses in directory names.
+
+    Brand lives only in the image path, and a directory cannot hold a literal
+    dot at the end on every filesystem, so the dataset writes "Aquatalia by
+    Marvin K%2E". Read raw, that reaches the results grid and anything the
+    assistant says out loud. Five of 686 brands are affected: "L.A.M.B%2E",
+    "T.U.K%2E", "Neil M%2E", "W.A.G%2E" and Aquatalia.
+    """
+    return urllib.parse.unquote(value)
 
 
 def _clean(value: str | None) -> str | None:

@@ -49,10 +49,14 @@ Shopper just said: {utterance}
 Reply with only JSON, like {{"tool": "search_text", "query": "black leather boots"}}
 """
 
-REPLY_PROMPT = """The shopper said: {utterance}
-You found {count} shoes: {summary}
+REPLY_PROMPT = """You are talking to a shopper. They just said: "{utterance}"
 
-Reply in one short, spoken sentence. Do not invent details you were not given.
+You found {count} shoes. Here are the first few:
+{summary}
+
+Reply in one short sentence, spoken aloud, talking to the shopper as "you".
+Describe only what is listed above. Do not invent brands, materials or counts,
+do not read out item codes, and do not talk about "the shopper".
 """
 
 
@@ -153,7 +157,7 @@ class V1Agent:
             REPLY_PROMPT.format(
                 utterance=utterance.text,
                 count=len(result),
-                summary=", ".join(result.item_ids[:5]) or "nothing",
+                summary=self._summarise(result.hits),
             ),
             purpose="v1_reply",
         )
@@ -180,6 +184,35 @@ class V1Agent:
             return self.tools.search_text(str(query), top_k=self.top_k)
 
         raise ValueError(f"unknown tool {call.tool!r}")
+
+    def _summarise(self, hits: list, limit: int = 5) -> str:
+        """What was found, in words the model can actually repeat.
+
+        This used to pass item ids -- "8051306-72, 8013753-3" -- which told
+        the model nothing. With a fake LLM that ignored its prompt it looked
+        fine; with a real one it produced a confident falsehood, telling a
+        shopper "no specific leather shoes were listed" while the grid beside
+        it showed three leather shoes. A model cannot describe what it was
+        never shown, and "false attribute claims" is a metric this project
+        reports, so the fix belongs here rather than in the prompt.
+        """
+        if not hits:
+            return "- nothing"
+        chosen = hits[:limit]
+        try:
+            details = self.tools.get_item_details([hit.item_id for hit in chosen])
+        except Exception:  # noqa: BLE001 - a reply without detail beats no reply
+            details = {}
+        lines = []
+        for hit in chosen:
+            row = details.get(hit.item_id, {})
+            facts = [
+                str(row[key])
+                for key in ("brand", "material", "sub_category", "closure", "gender")
+                if row.get(key)
+            ]
+            lines.append(f"- {', '.join(facts)}" if facts else f"- {hit.item_id}")
+        return "\n".join(lines)
 
     def _history(self, session: SessionState) -> str:
         if not session.turns[:-1]:

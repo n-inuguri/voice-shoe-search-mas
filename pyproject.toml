@@ -27,6 +27,10 @@ dev = [
 experiments = [
     "langgraph>=1.2.23",
 ]
+api = [
+    "fastapi>=0.118",
+    "uvicorn>=0.38",
+]
 speech = [
     "faster-whisper>=1.2.1",
     "kokoro>=0.9.4",
