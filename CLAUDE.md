@@ -104,14 +104,16 @@ Must:
       first run charged the shopper's thinking to V0 as 8.8 s of orchestration overhead;
       `eval.apparatus` spans fix it, the same way startup spans were already fixed)
 - [x] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
-      (done 2026-11-20: 108 sessions, 764 turns, `eval/runs/pilot-dev.json`. **V1 beats
-      V0 on satisfied@5, 13 wins to 1 over 54 paired sessions**, and costs ~100x in
-      latency: 26 ms against 2,677 ms to first event. Three faults the pilot exposed,
-      all in the measurement rather than the system: the difficulty bands are
-      **anti-correlated** with satisfied@k, so H4 cannot be tested until they are
-      redone; the dev split silently holds 18 targets, not 20, because `20 // 3` drops
-      the remainder; and negation turns up in 32% of turns, with 24.6% feeding V0 a
-      negated catalogue value as a positive constraint)
+      (done 2026-11-20, then re-run on the corrected split: 120 sessions, 843 turns,
+      `eval/runs/pilot-dev-rebanded.json`. **V1 beats V0 on satisfied@5 — 0.800
+      [0.700, 0.900] against 0.967 [0.917, 1.000], and 10 paired wins to 0** — and
+      costs ~100x in latency, 24.5 ms against 2,662 ms to first event. **H4's shape
+      depends on k**: at k=5 the agent helps most where satisfying shoes are scarce,
+      at k=1 it barely helps there at all. The first pilot exposed three faults, all in
+      the measurement: difficulty bands **anti-correlated** with satisfied@k (fixed,
+      D29), a dev split silently holding 18 targets rather than 20 because `20 // 3`
+      drops the remainder (fixed), and negation in 32% of turns with 24.6% feeding V0 a
+      negated catalogue value as a positive constraint (recorded, **not** fixed))
 - [ ] Lab-notebook entries as results land
 
 Stretch:

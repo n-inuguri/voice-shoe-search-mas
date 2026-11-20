@@ -12,6 +12,57 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: pilot re-run on the re-banded split — H4's shape depends on k
+- Question: with difficulty measured in the metric's own terms (D29), does V1's
+  advantage hold, and does it widen on hard targets as H4 predicts?
+- Setup: as the first pilot, but on the corrected 20-target dev split and the re-banded
+  targets. 120 sessions (20 x 3 seeds x 2 variants), 843 turns. Commit `c39af9c`.
+  `eval/runs/pilot-dev-rebanded.json`.
+- Result:
+  - **The headline got stronger, and now holds marginally as well as paired.**
+    satisfied@5 V0 **0.800** [0.700, 0.900] against V1 **0.967** [0.917, 1.000] — the
+    intervals no longer touch. Paired over 60 sessions: **V1 wins 10, V0 wins 0**, 50
+    ties. V0 did not beat V1 once at k=5 or k=10. satisfied@1 is 22-3. The 18-target
+    result survived a dev set that changed membership substantially (42 of 60 targets
+    moved band), which is worth more than the first run was.
+  - **Hard is now the hardest band for both architectures**, which is what the fix was
+    for: V0 satisfied@5 easy 0.810 / medium 0.944 / **hard 0.667**; V1 easy 1.000 /
+    medium 1.000 / **hard 0.905**. The old banding had hard as the *best*.
+  - **But the bands are still not monotonic: medium outscores easy for both.** The
+    intervals overlap heavily (V0 easy 0.810 [0.619, 0.952] against medium 0.944
+    [0.833, 1.000]) so this may be noise at n=18-21, but the easy/medium cut is not
+    demonstrated to separate anything. Only the hard end is doing work.
+  - **H4's shape reverses between k=1 and k=5, which is the finding.** The V1-minus-V0
+    gap:
+
+    | band | satisfied@1 | satisfied@5 |
+    |---|---|---|
+    | easy | +0.476 (paired 11/1) | +0.190 (4/0) |
+    | medium | +0.444 (8/0) | +0.056 (1/0) |
+    | hard | **+0.048 (3/2)** | **+0.238 (5/0)** |
+
+    At k=5 the agent helps most where satisfying shoes are scarce, which is H4's
+    predicted shape. At k=1 it barely helps there at all — 3 wins to 2 over 21 sessions
+    is a coin flip — while it dominates on easy and medium. Reading: on hard targets V1
+    can lift a satisfying shoe into the top five where V0 cannot, but neither can put
+    one at rank 1. On easier targets V1 converts "somewhere in the top ten" into "first".
+    **Caveat that must travel with this**: V1 reaches 1.000 on easy and medium at both
+    k, so those gaps are ceiling-limited and the k=5 comparison across bands is partly
+    measuring headroom rather than difficulty.
+  - Latency unchanged: V0 24.5 ms to first event, V1 2,662 ms, 14.0 model calls and
+    3,695 tokens per V1 session.
+  - Shopper: 265,789 tokens over 843 turns, **0 unparseable replies**, 0 false accepts,
+    32 of 120 sessions ended on a repeated utterance. Apparatus excluded as before
+    (V0 overhead 1.9 ms).
+  - Minor: the remainder goes to the alphabetically first bands, so the split is 7 easy
+    / 7 hard / 6 medium rather than a principled choice. Immaterial at this size,
+    recorded so it is not rediscovered.
+- What it means / next step: H1 holds and is now cleanly separated. H4 is testable and
+  gives a k-dependent answer, which is more interesting than a yes and should be stated
+  that way in Blog 1 rather than collapsed to one number. The easy/medium cut still does
+  not separate; worth seeing whether the held-out 40 do better before trusting
+  three-way band comparisons at all.
+
 ## 2026-11-20: difficulty re-banded, and the pilot re-scored without re-running it
 - Question: can the bands be made to mean the same thing as the metric, and does that
   remove the inversion the pilot exposed?
