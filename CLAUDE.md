@@ -63,8 +63,10 @@ Carried into M2 from M1:
 - ~~Warm the CLIP text encoder at startup.~~ Done 2026-11-19. It was three costs, not one:
   encoder construction, a first encode per token-tensor shape (MPS compiles per shape), then
   steady state. `tools.warm()` does both halves at the `n=1` shape every online turn uses.
-- V1 still runs a literal fake LLM, and the shopper is still scripted, so no V0-versus-V1 number
-  means anything about agents yet. Both caveats print with the harness output.
+- ~~V1 still runs a literal fake LLM~~, and the shopper is still scripted, so no V0-versus-V1
+  number means anything about agents yet. **Half retired 2026-11-20**: V1 now thinks with
+  `qwen3:8b` through Ollama (D26). The shopper caveat stands and still prints with the
+  harness output.
 
 ## Current milestone: M2, due Fri 2026-11-27
 
@@ -81,7 +83,13 @@ Must:
       protocols with fakes; licences recorded, downloads asked for. **D21 is still
       proposed**: the checkpoint was chosen on synthetic speech, so confirm on recorded
       audio. D22 records that speech emits MODEL spans without passing through the router)
-- [ ] V1 end to end with push-to-talk and a minimal UI, every model call through the router
+- [x] V1 end to end with push-to-talk and a minimal UI, every model call through the router
+      (done 2026-11-20: `src/shoesearch/api/` + `web/`. Browser `AudioWorklet` capture to a
+      WAV, so no audio codec is needed either side (D27); turns stream as the same `Event`
+      objects the harness consumes. V1 thinks with `qwen3:8b` (D26) and is now a LangGraph
+      graph, as D13 says. **3.4-5.0 s per turn** against the 8 s budget. The real model
+      exposed a defect the fake had hidden: V1's reply prompt was handed raw item ids, so it
+      told a shopper "no specific leather shoes were listed" beside a grid of leather shoes)
 - [x] Warm the encoder at startup, and show the cold start gone in a trace (done 2026-11-19:
       first search 5,880 ms -> 22.8 ms, load now a visible `encoder.warm` span; `--no-warm`
       reproduces the old behaviour)

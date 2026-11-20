@@ -19,7 +19,7 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (
 
 ```bash
 uv sync
-uv run pytest          # 235 tests, no model weights or dataset needed
+uv run pytest          # 246 tests, no model weights or dataset needed
 uv run ruff check .
 ```
 
@@ -42,6 +42,28 @@ uv run python -m shoesearch.demo --variant s1 --model baseline
 uv run python -m shoesearch.demo --variant v1 --trace
 uv run python -m shoesearch.demo --variant v1 --otel   # also to OpenTelemetry
 ```
+
+### Talking to it
+
+A spoken turn needs the `speech` and `api` extras, and a local model:
+
+```bash
+ollama serve &            # in another terminal
+ollama pull qwen3:8b      # about 5 GB (D26)
+
+uv run --extra api --extra speech python -m shoesearch.api
+# then open http://127.0.0.1:8000 and hold the button, or hold space
+```
+
+Everything is warmed before the port opens — the CLIP text encoder, Whisper, Kokoro and the
+Ollama model — because a load inside the first turn is indistinguishable from a slow system.
+That takes about half a minute, and Kokoro is most of it. `--variant v0` runs the
+conventional pipeline instead, with no LLM at all; `--no-warm` reproduces the cold start.
+
+The browser records with an `AudioWorklet` and posts a WAV, so no audio codec is needed on
+either side (D27). A turn comes back as server-sent events carrying the same `Event` objects
+the evaluation harness consumes, so what you see on screen is what the numbers are computed
+from. End to end it takes about 3.4 to 5.0 s per turn against an 8 s budget.
 
 ### Reproducing the measurements
 
@@ -72,7 +94,7 @@ Both print their baselines next to every number, because none of these figures c
 
 ## Planned layout
 
-Directories appear as the milestones reach them; `web/` and `api/` are still empty or absent.
+Directories appear as the milestones reach them.
 
 ```
 src/shoesearch/   catalogue/  retrieval/  speech/  agents/  llm/  api/  tracing/
