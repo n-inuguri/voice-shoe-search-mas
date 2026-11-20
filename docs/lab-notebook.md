@@ -12,6 +12,58 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: M2 pilot — the first V0-versus-V1 number that means anything
+- Question: with both halves real, does the single agent beat the conventional pipeline,
+  and what does it cost?
+- Setup: `eval/run_harness.py --split dev --seeds 3 --variants V0,V1 --shopper llm
+  --agent-backend ollama`. 108 sessions (18 dev targets x 3 seeds x 2 variants), 764
+  turns. Shopper `llama3.2-vision:11b` at temperature 0.7 with the session seed (D28);
+  V1 `qwen3:8b` greedy (D26); retrieval Marqo-FashionCLIP, top_k 10, max 8 turns.
+  Commit `29c0999`. Run file `eval/runs/pilot-dev.json`.
+- Result:
+  - **V1 beats V0 on retrieval quality, and the paired test is what shows it.** The
+    marginal intervals merely touch — satisfied@5 V0 0.648 [0.519, 0.778] against V1
+    0.870 [0.778, 0.944] — but the sessions are paired on (target, seed) and reading
+    them that way is both correct and far stronger: **V1 wins 13, V0 wins 1, 40 ties**
+    (sign test p ~ 0.002). satisfied@1 17-3, satisfied@10 12-1. Quoting the overlapping
+    intervals alone would have understated a real effect.
+  - **It costs ~100x in latency.** Time to first event, median: V0 **26 ms**, V1
+    **2,677 ms**. V1 spends 14.6 model calls and 3,863 tokens per session. Still inside
+    the 8 s budget, but this is the trade H3 is about, and it is now measured rather
+    than assumed.
+  - **The advantage is not negation handling.** Obvious hypothesis, since the shopper
+    negates constantly and V0 mishandles it; tested and **rejected**. Where V0 received
+    a corrupting negation (n=38): 0.684 -> 0.868. Where it received none (n=16): 0.562
+    -> 0.875. The gap is *wider* without negations. Whatever V1 is adding, that is not
+    it.
+  - **The difficulty banding is inverted for the metric we actually report.** V0's
+    satisfied@10 is **1.000 on "hard" targets and 0.611 on "easy"** ones; V1 is 1.000
+    against 0.944. Bands are near-duplicate density, which makes a crowded neighbourhood
+    *harder* to single one shoe out of — but **easier** to satisfy a description from,
+    because more shoes match it. The banding was designed for exact-item difficulty and
+    is anti-correlated with satisfied@k. H4 ("V3 helps on hard targets but not easy
+    ones") rests on this banding and cannot be tested until the bands mean the same
+    thing as the metric.
+  - **exact-item@k is 0.000 across all 108 sessions**, at every k. M1 predicted this
+    from the catalogue; it now holds at full scale and with a real shopper.
+  - **Negation is common, not a curiosity.** 246 of 764 turns (32.2%) carry a negation,
+    and **188 (24.6%) put a catalogue value inside it**, which V0 takes as a positive
+    constraint: "I'm looking for leather, not deerskin" extracts `material: Deerskin`.
+    Roughly one turn in four. The scripted shopper produced zero.
+  - Shopper, as apparatus: 242,612 tokens over 764 turns, **1 unparseable reply
+    (0.1%)**, 0 false accepts, 27 of 108 sessions ended on a repeated utterance (down
+    from 4 of 6 before sampling was enabled). Apparatus time is excluded from the
+    architecture rollups: V0 overhead 2.0 ms, V1 44.4 ms.
+  - **The dev split holds 18 targets, not the 20 the protocol specifies.**
+    `split_dev_held_out` computes `dev_count // len(bands)` = `20 // 3` = 6 per band,
+    and the remainder is silently dropped. Not fixed in this run; fixing it changes
+    which targets are dev, so it should happen before the first held-out run, not after.
+- What it means / next step: H1 has a first answer — the agent is better and slower, by
+  measured amounts. Three things to settle before the number goes in Blog 1: rebband the
+  targets so difficulty means the same thing as the metric; restore the 20-target dev
+  split; and find what V1 is actually doing better, since the obvious explanation is
+  ruled out. The negation defect is now worth fixing on its own evidence.
+
 ## 2026-11-20: V0 reads words inside a negation as positive constraints
 - Question: what does the LLM shopper surface that the scripted one could not?
 - Setup: the D28 smoke transcripts, `eval/runs/smoke-llm.json`, V0, dev targets, seed 17.

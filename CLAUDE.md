@@ -103,7 +103,15 @@ Must:
       "a bit of a block heel" — and its own spend is kept out of the architecture's. The
       first run charged the shopper's thinking to V0 as 8.8 s of orchestration overhead;
       `eval.apparatus` spans fix it, the same way startup spans were already fixed)
-- [ ] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
+- [x] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
+      (done 2026-11-20: 108 sessions, 764 turns, `eval/runs/pilot-dev.json`. **V1 beats
+      V0 on satisfied@5, 13 wins to 1 over 54 paired sessions**, and costs ~100x in
+      latency: 26 ms against 2,677 ms to first event. Three faults the pilot exposed,
+      all in the measurement rather than the system: the difficulty bands are
+      **anti-correlated** with satisfied@k, so H4 cannot be tested until they are
+      redone; the dev split silently holds 18 targets, not 20, because `20 // 3` drops
+      the remainder; and negation turns up in 32% of turns, with 24.6% feeding V0 a
+      negated catalogue value as a positive constraint)
 - [ ] Lab-notebook entries as results land
 
 Stretch:
