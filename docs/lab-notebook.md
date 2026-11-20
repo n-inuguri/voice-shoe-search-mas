@@ -12,6 +12,34 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: V0 reads words inside a negation as positive constraints
+- Question: what does the LLM shopper surface that the scripted one could not?
+- Setup: the D28 smoke transcripts, `eval/runs/smoke-llm.json`, V0, dev targets, seed 17.
+  Found by reading the sessions rather than the aggregates.
+- Result:
+  - **"I'm looking for mesh, not leather or satin" returns leather.** V0's reply went
+    from `Mesh Lace up Heel` to `Leather Lace up Heel` — the negated word was extracted
+    as a constraint and *overwrote* the one the shopper actually wanted. The next turn,
+    "I'm looking for sneakers, not boots", changed nothing at all. `extract_slots` has
+    no notion of polarity: it matches vocabulary against a word span (D25) and nothing
+    looks at what precedes the span.
+  - **"mesh sneakers, preferably with a low heel" loses the sneakers.** It extracted
+    `material: Mesh` and `sub_category: Heel`, dropping the shape word entirely. Same
+    family as the recorded `Flat`/`Athletic` gap: a sub-category whose name is an
+    ordinary English word, matched inside a phrase that was modifying something else.
+  - **Six of eight turns in another session changed nothing.** The shopper asked for a
+    higher heel, a block heel, a pointed toe, a strap, a low heel; V0 replied "Here are
+    10 options for black Leather Buckle Heel" to every one. That part is the deliberate,
+    already-recorded V0 weakness — no slot matched, so the query stands — but this is
+    the first time it has been visible as a transcript rather than as a sentence in a
+    design note.
+- What it means / next step: the negation bug is new and is **not** the deliberate
+  weakness; a pipeline that silently inverts a stated constraint is worse than one that
+  ignores it, because the shopper cannot tell. Not fixed. Worth measuring before
+  fixing, as D25's alternative was: count how many turns of a full pilot contain a
+  negation at all, since the scripted shopper produced exactly zero and this may be
+  rarer than it looks. The scripted shopper could never have found any of this.
+
 ## 2026-11-20: the LLM shopper runs, and it was charging its own thinking to V0
 - Question: can the harness be driven by a model from a different family (D8), and does
   a V0-versus-V1 number mean anything once both halves are real?
