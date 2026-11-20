@@ -12,6 +12,52 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: fuzzy slot matching is not needed, because three things were broken
+- Question: the STT residual looked like near-misses against a closed vocabulary
+  ("in swed" for Suede). Does fuzzy slot matching recover them without inventing slots?
+- Setup: new `experiments/fuzzy_slot_matching.py`. Edit distance over space-stripped
+  strings at seven thresholds, plus Soundex; recovery measured on the 43 recorded takes,
+  false claims on 400 templated and 30 handwritten queries. Kill criteria fixed before
+  running: **>= +0.05** turn-weighted recovery, no more false claims than exact matching
+  already makes (within a point), reference phrases not contradicted.
+- Result: **the answer is no — and finding that out cost three bugs, all in our code.**
+  - **V0 could never match nine of its own vocabulary values.** `extract_slots` stripped
+    punctuation from the shopper's text but the `Vocabulary` index only lower-cased the
+    catalogue's, so "Mid-Calf", "Pull-on", "Slip-On", "T-Strap" and "Full-grain leather"
+    were unmatchable. The shopper says **"with a slip-on" -- 17 of 179 turns, the second
+    most common phrase in the script -- and V0 extracted no closure at all.** Total cost
+    **31 of 179 turns (17.3%) with a perfect transcript.** Invisible until now because
+    every measurement compared V0 against V0: the spike scored slots from the transcript
+    against slots from the true text, and both sides dropped the same values. Fixed by
+    one `slot_key()` that both sides go through; `gender` is now exploded too, so
+    "Men;Women" stops being a slot value.
+  - **The experiment's own false-positive metric was wrong**, and in the same way: it
+    called exact extraction "truth", so fuzzy matching finding `Slippers` for "slipper
+    flats" scored as damage when it is simply correct. Re-based on the target item's
+    catalogue attributes. Exact matching is now charged by the same rule and makes
+    **4.5%** false claims on clean templated text.
+  - **The checkpoint spike scored with VAD off**, while D21 made `vad_filter=True`
+    mandatory. VAD trims audio before the encoder sees it, so it changes *transcripts*
+    and not just silence handling: "in suede" is heard as "in swed" without it and "in
+    swivel" with it. Every accuracy number since 2026-11-19 was measured in a
+    configuration the system never runs. See the entry below -- it reverses D23.
+  - With all three fixed, against production settings (`medium.en`, beam 5, VAD on):
+
+    | matcher | recovered | slot agreement | false claims (templated) |
+    |---|---|---|---|
+    | exact (V0) | -- | **0.888** | 4.5% |
+    | fuzzy @ 0.25 | +0.022 | 0.911 | 4.8% |
+    | Soundex | -0.028 | 0.860 | 6.8% |
+  - **+0.022 is below the +0.05 bar set before running, so fuzzy matching is dropped.**
+    It looked worth +0.061 earlier only because the baseline was depressed by the two
+    bugs above. Soundex matches "swed"/"suede", "fox"/"faux" and "less"/"lace", and
+    correctly refuses "men"/"women" and "flat"/"flats" -- but it is a net loss.
+- What it means / next step: slot agreement went **0.804 -> 0.888 for free**, by fixing a
+  matcher rather than adding a mechanism. V0 keeps exact matching. One defect found and
+  **not** fixed: "with a lace up" extracts `material: Lace` as well as `closure: Lace up`,
+  because nothing arbitrates when two slot tables claim overlapping words -- 16 turns.
+  Worth fixing before the pilot, separately. Next: V1 end to end.
+
 ## 2026-11-20: real audio overturns D21, and a third of the "errors" were the scorer
 - Question: does the synthetic ranking of STT checkpoints survive a real voice (D21)?
 - Setup: 43 takes recorded by one speaker (`experiments/record_utterances.py`), 1.87-6.44 s,
