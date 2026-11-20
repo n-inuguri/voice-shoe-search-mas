@@ -17,7 +17,16 @@ from eval.harness import SUCCESS_KS, run_session
 from eval.query_sets import ItemAttributes
 from eval.run_store import aggregate, aggregate_by_band
 from eval.shopper import ScriptedShopper
-from eval.targets import Target, neighbour_density, sample_targets, split_dev_held_out
+from eval.targets import (
+    Target,
+    _per_band,
+    band_of,
+    constraint_matches,
+    neighbour_density,
+    reband,
+    sample_targets,
+    split_dev_held_out,
+)
 from shoesearch.agents.interface import (
     Done,
     DoneReason,
@@ -240,9 +249,26 @@ def test_an_item_is_not_its_own_neighbour() -> None:
     assert float(neighbour_density(index, ["item-000"], k=3)[0]) < 0.999
 
 
+def varied_catalogue(count: int = 60) -> dict[str, ItemAttributes]:
+    """Items whose descriptions differ in how many shoes share them.
+
+    Bands are quantiles of that number, so a catalogue of identical items has
+    only one band and nothing about banding can be tested against it. Groups
+    of 1, 3, 5, 7 ... give a real spread.
+    """
+    catalogue: dict[str, ItemAttributes] = {}
+    group, size, made = 0, 1, 0
+    while made < count:
+        for _ in range(min(size, count - made)):
+            catalogue[f"item-{made:03d}"] = attrs(f"item-{made:03d}", material=[f"mat-{group}"])
+            made += 1
+        group, size = group + 1, size + 2
+    return catalogue
+
+
 def test_sampling_is_banded_and_deterministic() -> None:
     index = make_index()
-    catalogue = {f"item-{i:03d}": attrs(f"item-{i:03d}") for i in range(60)}
+    catalogue = varied_catalogue()
     first = sample_targets(index, catalogue, count=9, seed=17)
     second = sample_targets(index, catalogue, count=9, seed=17)
     assert [t.item_id for t in first] == [t.item_id for t in second]
@@ -298,3 +324,88 @@ async def test_aggregate_by_band_reports_each_band_and_the_whole() -> None:
 
 def test_aggregate_of_nothing_is_none() -> None:
     assert aggregate([]) is None
+
+
+# --- difficulty has to mean the same thing as the metric -------------------
+
+
+def test_a_rarer_description_has_fewer_satisfying_items() -> None:
+    catalogue = {
+        "common-1": attrs("common-1"),
+        "common-2": attrs("common-2"),
+        "common-3": attrs("common-3"),
+        "rare": attrs("rare", material=["Deerskin"], closure=["Elastic Gore"]),
+    }
+    counts = constraint_matches(catalogue, ["common-1", "rare"])
+    assert counts[0] == 3, "three shoes share this description"
+    assert counts[1] == 1, "only itself"
+
+
+def test_a_multi_valued_slot_counts_an_overlap_not_an_equality() -> None:
+    """``satisfies`` is an overlap test, so the difficulty measure must match."""
+    catalogue = {
+        "both": attrs("both", gender=["Men", "Women"]),
+        "women": attrs("women", gender=["Women"]),
+    }
+    assert constraint_matches(catalogue, ["women"])[0] == 2
+
+
+def test_fewer_satisfying_items_is_harder_not_easier() -> None:
+    """The regression test for the banding bug found in the 2026-11-20 pilot.
+
+    Difficulty was near-duplicate density, where *more* look-alikes is harder.
+    satisfied@k asks the opposite question, so the labels came out inverted:
+    V0 scored 1.000 on "hard" targets and 0.611 on "easy" ones.
+    """
+    labels, _, _ = band_of(np.array([5, 50, 500, 5, 50, 500]))
+    by_count = dict(zip([5, 50, 500, 5, 50, 500], labels, strict=True))
+    assert by_count[5] == "hard"
+    assert by_count[500] == "easy"
+
+
+def test_a_target_carries_both_difficulties() -> None:
+    """Density stays: it is still the right difficulty for exact-item success."""
+    index = make_index()
+    targets = sample_targets(index, varied_catalogue(), count=9, seed=17)
+    assert all(t.constraint_matches > 0 for t in targets)
+    assert all(t.neighbour_density != 0.0 for t in targets)
+
+
+def test_rebanding_relabels_without_redrawing() -> None:
+    """Re-sampling would throw away every session already run."""
+    catalogue = {f"item-{i:03d}": attrs(f"item-{i:03d}") for i in range(6)}
+    catalogue["item-000"] = attrs("item-000", material=["Deerskin"])
+    before = [
+        Target(item_id=i, neighbour_density=0.5, band="easy", attributes={"material": ["x"]})
+        for i in catalogue
+    ]
+    after = reband(before, catalogue)
+    assert [t.item_id for t in after] == [t.item_id for t in before]
+    assert {t.band for t in after} != {"easy"}
+
+
+# --- the split must hand back what it was asked for ------------------------
+
+
+def test_the_dev_split_keeps_the_remainder() -> None:
+    """20 across three bands is 7/7/6, not 6/6/6.
+
+    Integer division ran an 18-target dev split while the protocol, this
+    function's own signature, and every document said 20.
+    """
+    assert _per_band(20, 3) == [7, 7, 6]
+    assert sum(_per_band(20, 3)) == 20
+
+    index = make_index()
+    targets = sample_targets(index, varied_catalogue(), count=30, seed=17)
+    dev, held_out = split_dev_held_out(targets, dev_count=20)
+    assert len(dev) == 20
+    assert len(dev) + len(held_out) == len(targets)
+    assert not {t.item_id for t in dev} & {t.item_id for t in held_out}
+
+
+def test_a_targets_file_written_before_rebanding_still_loads() -> None:
+    assert (
+        Target(item_id="x", neighbour_density=0.5, band="easy", attributes={}).constraint_matches
+        == 0
+    )

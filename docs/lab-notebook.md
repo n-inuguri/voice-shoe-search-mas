@@ -12,6 +12,35 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: difficulty re-banded, and the pilot re-scored without re-running it
+- Question: can the bands be made to mean the same thing as the metric, and does that
+  remove the inversion the pilot exposed?
+- Setup: `constraint_matches()` counts the catalogue items satisfying a target's full
+  description, by intersecting posting lists rather than 150M `satisfies_all` calls.
+  `band_of()` labels fewer-is-harder. `reband()` relabels existing targets in place.
+  D29. Existing `eval/targets.json`, 60 targets, re-scored against
+  `eval/runs/pilot-dev.json` with no new sessions run.
+- Result:
+  - **The bands now separate on the right quantity.** Median satisfying items per band:
+    easy **1,304** [816, 3181], medium **560** [371, 777], hard **88** [8, 254]. Under
+    the old banding those medians were meaningless for this metric.
+  - **The two difficulties are near-independent.** Mean neighbour similarity across the
+    new bands is 0.841 / 0.862 / 0.830 — essentially flat. They were never two views of
+    one thing, which is why one could not stand in for the other. **42 of 60 targets
+    changed band.**
+  - **The inversion is gone for V1.** satisfied@5 by band, same sessions: old labels
+    easy 0.778, medium 0.833, **hard 1.000** (backwards); new labels easy 0.833,
+    medium 1.000, **hard 0.733** (right direction). V0 goes from easy 0.611 / medium
+    0.500 / hard 0.833 to easy 0.556 / medium 0.762 / hard 0.600 — the stark inversion
+    is gone, but it is **not monotonic**, and with n=15-21 per band drawn under the old
+    split it should not be read as one.
+  - **The dev split is 20 targets again**, 7/7/6 across bands.
+- What it means / next step: H4 is testable now, but **nothing per-band in the existing
+  pilot should be quoted**. Those sessions were drawn under the old 18-target split and
+  re-sorted into uneven groups; the headline V0-versus-V1 comparison is unaffected
+  (it is paired per target and does not use bands), but the per-band rows need a fresh
+  pilot on the new split before they mean anything.
+
 ## 2026-11-20: M2 pilot — the first V0-versus-V1 number that means anything
 - Question: with both halves real, does the single agent beat the conventional pipeline,
   and what does it cost?
