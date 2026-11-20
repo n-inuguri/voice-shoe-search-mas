@@ -19,7 +19,7 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (
 
 ```bash
 uv sync
-uv run pytest          # 246 tests, no model weights or dataset needed
+uv run pytest          # 269 tests, no model weights or dataset needed
 uv run ruff check .
 ```
 
@@ -78,6 +78,12 @@ uv run python eval/alpha_sweep.py --pairs 400 --out eval/runs/s1-alpha.json
 # Evaluation harness: full sessions against hidden targets, banded by
 # near-duplicate density. Targets are fixed in eval/targets.json.
 uv run python eval/run_harness.py --split dev
+
+# The same, with both halves real: an LLM shopper from a different model
+# family (D8/D28) against a V1 that actually thinks (D26). Needs Ollama.
+# --limit makes a smoke run; drop it for the real thing.
+uv run python eval/run_harness.py --split dev --limit 3 \
+    --shopper llm --agent-backend ollama
 ```
 
 Both print their baselines next to every number, because none of these figures can be read without them. `eval/runs/` is gitignored.
@@ -117,5 +123,7 @@ tests/
 - ~~**V0 drops slots the shopper clearly stated.**~~ **Fixed (D25).** `extract_slots` stripped punctuation from the shopper's words but the vocabulary index only lower-cased the catalogue's, so nine real values — "Mid-Calf", "Pull-on", "Slip-On", "T-Strap", "Full-grain leather" — could never match anything. "with a slip-on" is 17 of the scripted shopper's 179 turns and produced no closure at all; the total was 31 turns (17.3%) **with a perfect transcript**. It stayed hidden because every measurement compared V0 against V0. Both sides now go through one `slot_key()`. Fuzzy and phonetic slot matching were measured as the alternative and **rejected**: once the matcher was fixed, approximate matching added only +0.022 against a +0.05 bar.
 - ~~**V0 does not arbitrate between slot tables.**~~ **Fixed (D25).** "with a lace up" filled `closure: Lace up` *and* `material: Lace` from the same two words, so V0 searched for a material nobody named, on 16 of the scripted shopper's 179 turns. A match now claims its word span. Exactly seven such collisions exist in the vocabulary and four of them are correct — "Boat Shoes", "Crib Shoes", "Sneakers and Athletic Shoes" and "Prewalker Boots" each contain their own category — so the exception is decided by consulting the catalogue's own hierarchy rather than by hard-coding names. **V0's false claims on clean queries fell from 4.5% to 0.0%.**
 - **Two sub-category names are ordinary adjectives, and nothing notices the contradiction.** `Flat` and `Athletic` are real sub-categories filed under *Sandals*, so "flat ballet shoes for women" yields `category: Shoes` with `sub_category: Flat` — a combination no item can satisfy. It is now detectable, because the sub-category/category hierarchy is loaded, but nothing acts on it. 2 of 30 handwritten queries. Found 2026-11-20, not fixed.
+- ~~**Both sides of the comparison were fake.**~~ **Fixed (D26, D28).** V1 thinks with `qwen3:8b` and the simulated shopper is `llama3.2-vision:11b`, a different model family, so a V0-versus-V1 number can now mean something. Two things to keep saying anyway. The LLM shopper is *more natural* than the script, not natural: it still works from a list of attributes it was handed, and only recorded voice settles a question about real speech. And **the reveal budget binds before the turn budget** — a target is described by at most five attributes, so the shopper runs out of new things to say in three or four turns and 4 of 6 smoke sessions ended there rather than at the 8-turn cap. Read "turns to satisfied" with that in mind. The scripted shopper and the fake LLM remain the defaults, because they are what runs free and deterministically on every commit.
+- **Measuring the system was being charged to the system.** The simulated shopper's thinking happens inside the session span but between turn spans, so the tracer billed it as orchestration overhead: V0, a pipeline that makes no model call at all, was reported at 8.8 s of overhead per session against 392 ms of actual work. The remedy already existed for the encoder warm-up — subtract what the system did not spend — and now extends to an `eval.apparatus` span attribute, counted at the outermost span so a nested model call is not subtracted twice. V0 now reads 1.7 ms. Found and fixed 2026-11-20.
 - Speech bypasses the model router (D22), diverging from the "every model call goes through the router" working rule. Audio has no prompt and no tokens to count, so `stt.transcribe` and `tts.speak` emit MODEL-kind spans directly instead; they are attributed as model time, not as orchestration overhead. A hosted speech backend would have to rejoin the router, because then it would be billable.
 - Tracing depends on the OpenTelemetry SDK, which diverges from the "tracing stays framework-free" working rule (D19). Our own tracer is the source of truth and the JSONL sink has no OTel dependency; OTel is an export sink.

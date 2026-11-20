@@ -29,7 +29,7 @@ sys.path[:0] = [str(_ROOT), str(_ROOT / "src")]
 from eval.harness import MAX_TURNS, SessionResult, run_session  # noqa: E402
 from eval.query_sets import load_attributes  # noqa: E402
 from eval.run_store import aggregate_by_band, print_aggregates, save_run  # noqa: E402
-from eval.shopper import ScriptedShopper  # noqa: E402
+from eval.shopper import LLMShopper, ScriptedShopper, Shopper  # noqa: E402
 from eval.targets import (  # noqa: E402
     Target,
     describe_bands,
@@ -49,14 +49,52 @@ from shoesearch.tracing import Tracer  # noqa: E402
 TARGETS_PATH = _ROOT / "eval" / "targets.json"
 
 
-def build_architecture(name: str, tools, vocabulary, config, tracer=None):  # noqa: ANN001, ANN201
-    """A fresh instance per session: carried state would leak between targets."""
+def build_architecture(name: str, tools, vocabulary, config, tracer=None, backend="fake"):  # noqa: ANN001, ANN201
+    """A fresh instance per session: carried state would leak between targets.
+
+    ``backend`` chooses what V1 thinks with. ``fake`` is the M1 stand-in that
+    echoes the utterance back as a query -- free, deterministic, and roughly
+    the weakest useful agent, which is the right floor for a regression check.
+    ``ollama`` is the real thing (D26). A V1-versus-V0 number means nothing
+    until this is ``ollama`` *and* the shopper is an LLM: with either half
+    faked, the comparison measures the stand-in.
+    """
     if name == "V0":
         return V0Pipeline(tools, vocabulary, top_k=config.retrieval.top_k)
     if name == "V1":
-        router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
+        if backend == "ollama":
+            from shoesearch.llm.ollama import OllamaBackend
+
+            router = ModelRouter(
+                {"agent": OllamaBackend(config.llm.model, host=config.llm.host)},
+                default="agent",
+                tracer=tracer,
+            )
+        else:
+            router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
         return V1Agent(tools, router, config.retrieval.top_k)
     raise ValueError(f"unknown architecture {name!r}")
+
+
+def build_shopper(kind: str, target: Target, seed: int, config, model: str) -> Shopper:  # noqa: ANN001
+    """A fresh shopper per session, with its own router.
+
+    The shopper's router is deliberately **not** the architecture's. It is
+    measurement apparatus: its calls, tokens and latency are reported
+    separately, so evaluating V0 -- which makes no model call of its own --
+    does not appear to cost model time. Its tracer is separate for the same
+    reason, or the shopper's seconds would land in the architecture's
+    ``model_time_s``.
+    """
+    if kind == "scripted":
+        return ScriptedShopper(target=target, seed=seed)
+    if kind == "llm":
+        from shoesearch.llm.ollama import OllamaBackend
+
+        backend = OllamaBackend(model, host=config.llm.host)
+        router = ModelRouter({"shopper": backend}, default="shopper", tracer=Tracer())
+        return LLMShopper(target=target, router=router, seed=seed)
+    raise ValueError(f"unknown shopper {kind!r}")
 
 
 async def run_all(
@@ -68,6 +106,9 @@ async def run_all(
     attributes: dict,
     seeds: int,
     traces: list[Tracer] | None = None,
+    shopper_kind: str = "scripted",
+    shopper_model: str = "",
+    agent_backend: str = "fake",
 ) -> dict[str, list[SessionResult]]:
     sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
     total = len(names) * len(targets) * seeds
@@ -81,8 +122,10 @@ async def run_all(
                 # the turn loop so the spans form one tree (D10).
                 tracer = Tracer()
                 tools.tracer = tracer
-                architecture = build_architecture(name, tools, vocabulary, config, tracer)
-                shopper = ScriptedShopper(target=target, seed=seed)
+                architecture = build_architecture(
+                    name, tools, vocabulary, config, tracer, backend=agent_backend
+                )
+                shopper = build_shopper(shopper_kind, target, seed, config, shopper_model)
                 sessions[name].append(
                     await run_session(
                         architecture,
@@ -109,6 +152,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--split", default="dev", choices=("dev", "held_out", "all"))
     parser.add_argument("--variants", default="V0,V1", help="comma-separated")
     parser.add_argument("--model", default="fashion")
+    parser.add_argument(
+        "--shopper",
+        default="scripted",
+        choices=("scripted", "llm"),
+        help="scripted is free and deterministic; llm needs Ollama (D8)",
+    )
+    parser.add_argument(
+        "--shopper-model",
+        default=None,
+        help=f"Ollama model for --shopper llm (default {config.llm.shopper_model})",
+    )
+    parser.add_argument(
+        "--agent-backend",
+        default="fake",
+        choices=("fake", "ollama"),
+        help=f"what V1 thinks with; ollama uses {config.llm.model} (D26)",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="use only the first N targets of the split, for a smoke run",
+    )
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--resample", action="store_true", help="ignore a cached targets.json")
     args = parser.parse_args(argv)
@@ -138,31 +204,92 @@ def main(argv: list[str] | None = None) -> int:
 
     dev, held_out = split_dev_held_out(targets, seed=config.seed)
     chosen = {"dev": dev, "held_out": held_out, "all": targets}[args.split]
+    if args.limit:
+        chosen = chosen[: args.limit]
+        print(f"\n  --limit {args.limit}: a smoke run, not a measurement")
     print(f"\nsplit: {args.split} ({len(chosen)} targets), {args.seeds} seed(s) each")
 
     vocabulary = Vocabulary.from_catalogue(config)
     names = [n.strip() for n in args.variants.split(",") if n.strip()]
 
+    shopper_model = args.shopper_model or config.llm.shopper_model
+    if args.shopper == "llm":
+        print(f"shopper: {shopper_model} via Ollama (D8: a different family from the system's)")
+    else:
+        print("shopper: scripted (deterministic, no model calls)")
+    if "V1" in args.variants:
+        print(
+            f"V1 thinks with: {config.llm.model} via Ollama (D26)"
+            if args.agent_backend == "ollama"
+            else "V1 thinks with: the fake LLM (echoes the utterance back as a query)"
+        )
+
     traces: list[Tracer] = []
     sessions = asyncio.run(
-        run_all(names, chosen, tools, vocabulary, config, attributes, args.seeds, traces)
+        run_all(
+            names,
+            chosen,
+            tools,
+            vocabulary,
+            config,
+            attributes,
+            args.seeds,
+            traces,
+            shopper_kind=args.shopper,
+            shopper_model=shopper_model,
+            agent_backend=args.agent_backend,
+        )
     )
 
-    print("\n--- results (scripted shopper: a floor, not evidence about agents) ---")
+    headline = (
+        "scripted shopper: a floor, not evidence about agents"
+        if args.shopper == "scripted"
+        else f"LLM shopper ({shopper_model})"
+    )
+    print(f"\n--- results ({headline}) ---")
     all_rows = []
     for name in names:
         rows = aggregate_by_band(sessions[name], seed=config.seed)
         all_rows.extend(rows)
         print_aggregates(rows)
 
-    print(
-        "\n  Caveats, which travel with these numbers:"
-        "\n    - the shopper names catalogue attributes plainly, which is exactly"
-        "\n      what a slot-filling pipeline is good at, so V0 is flattered here"
-        "\n    - V1 runs on a literal fake LLM (D13: no LangGraph, no Ollama in M1)"
-        "\n    - success means the target entered the top k at any turn, max"
-        f" {MAX_TURNS} turns"
-    )
+    # The caveats are assembled from what actually ran, not printed as a fixed
+    # block. A stale caveat is worse than none: it gets quoted, and the reader
+    # cannot tell it no longer applies.
+    caveats = []
+    if args.shopper == "scripted":
+        caveats.append(
+            "the shopper names catalogue attributes plainly, which is exactly\n"
+            "      what a slot-filling pipeline is good at, so V0 is flattered here"
+        )
+    else:
+        caveats.append(
+            f"the shopper is {shopper_model}, which is more natural than the\n"
+            "      scripted one but is still working from a list of attributes it\n"
+            "      was handed -- it is not a recording of a person"
+        )
+    if "V1" in names and args.agent_backend == "fake":
+        caveats.append("V1 runs on the fake LLM, so no V0-versus-V1 number here is about agents")
+    caveats.append(f"success means the target entered the top k at any turn, max {MAX_TURNS} turns")
+
+    print("\n  Caveats, which travel with these numbers:")
+    for caveat in caveats:
+        print(f"    - {caveat}")
+
+    if args.shopper == "llm":
+        fallbacks = sum(s.shopper_fallbacks for name in names for s in sessions[name])
+        false_accepts = sum(s.false_accept for name in names for s in sessions[name])
+        total = sum(len(sessions[name]) for name in names)
+        turns = sum(len(s.turns) for name in names for s in sessions[name])
+        tokens = sum(s.shopper_tokens for name in names for s in sessions[name])
+        repeats = sum(s.shopper_repeats for name in names for s in sessions[name])
+        print(
+            f"\n  Shopper, as apparatus: {tokens} tokens over {turns} turns,"
+            f" {fallbacks} unparseable replies"
+            f" ({fallbacks / turns:.1%} fell back to the script),"
+            f" {false_accepts}/{total} sessions ended on a false accept,"
+            f" {repeats}/{total} on a repeated utterance"
+        )
 
     # Latency attribution (D10). Overhead is the turn time that was neither a
     # model call nor a tool call, i.e. what orchestration itself cost.
@@ -207,7 +334,10 @@ def main(argv: list[str] | None = None) -> int:
             "max_turns": MAX_TURNS,
             "split": args.split,
             "seeds_per_target": args.seeds,
-            "shopper": "scripted",
+            "shopper": args.shopper,
+            "shopper_model": shopper_model if args.shopper == "llm" else None,
+            "agent_backend": args.agent_backend,
+            "agent_model": config.llm.model if args.agent_backend == "ollama" else "fake",
             "variants": names,
         },
         aggregates=all_rows,

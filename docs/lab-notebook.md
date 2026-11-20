@@ -12,6 +12,41 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: the LLM shopper runs, and it was charging its own thinking to V0
+- Question: can the harness be driven by a model from a different family (D8), and does
+  a V0-versus-V1 number mean anything once both halves are real?
+- Setup: `LLMShopper` in `eval/shopper.py`, `llama3.2-vision:11b` through Ollama, behind
+  the unchanged `Shopper` protocol. V1 thinking with `qwen3:8b` (D26) via a new
+  `--agent-backend ollama`. Smoke runs of 2 and 3 dev targets, 1 seed, `--limit`,
+  commit after `9cc6976`. Both models resident at once (5.2 + 7.8 GB of 24 GB); no
+  swap thrash observed.
+- Result:
+  - **It produces what the scripted shopper cannot.** "I'm looking for something a bit
+    more formal", "a bit of a block heel", "a heel strap" — phrases naming no catalogue
+    field at all. The scripted shopper can only emit slot values, which is the one thing
+    a slot-filling pipeline is good at, so every number it produced flattered V0.
+  - **0 unparseable replies in 34 turns.** The forgiving parser earns nothing yet; the
+    fallback to the scripted understudy has not fired once outside tests.
+  - **The apparatus was being billed to the system.** First run reported V0 at
+    `overhead 8769 ms` per session against `tools 392 ms` — V0 makes no model call at
+    all. The shopper's thinking sits *inside* the session span but *between* turn spans,
+    so `startup_spans()` could not catch it (it is not a root) and `rollup()` charged it
+    to orchestration. Same shape as the 5.6 s encoder warm-up this tracer already had a
+    remedy for. Fixed with an `eval.apparatus` span attribute, subtracted like startup,
+    and counted at the outermost span only — summing a nested model call as well
+    subtracts the same seconds twice. V0 now reads **overhead 1.7 ms**.
+  - **Per turn:** shopper ~1.2 s and ~330 tokens; V1 turn 2.7 s (two `qwen3:8b` calls,
+    ~1.2 s each); V0 turn ~22 ms. Time to first event, median: V1 2,681 ms, V0 22 ms.
+  - **4 of 6 sessions ended on a repeated utterance**, not on the 8-turn limit. A target
+    is described by at most five attributes, so the shopper exhausts what it has to say
+    in three or four turns. Repeating leaves the query unchanged, so the session was
+    running to the limit looking busy; it now gives up, as the scripted shopper already
+    did for the same reason.
+- What it means / next step: D28 records the choice. The reveal budget, not the turn
+  budget, is what binds — worth knowing before reading anything into "turns to
+  satisfied". Next is the pilot proper: 20 dev targets, 3 seeds, p50 and p95. At the
+  smoke's rate that is roughly 25 minutes of wall clock for V0 and V1 together.
+
 ## 2026-11-20: a spoken turn works end to end, and the real model exposed two fakes
 - Question: can a shopper speak to this system and get shoes back — with every part real?
 - Setup: `src/shoesearch/api/` (FastAPI, SSE) and `web/` (AudioWorklet capture, results

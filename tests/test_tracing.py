@@ -17,6 +17,7 @@ from shoesearch.agents.tools import CatalogueTools
 from shoesearch.llm.router import ModelRouter
 from shoesearch.tracing import NullTracer, SpanKind, Tracer
 from shoesearch.tracing.otel import _as_int, export_to_otel
+from shoesearch.tracing.spans import APPARATUS_ATTRIBUTE
 
 
 class FakeClock:
@@ -176,6 +177,51 @@ def test_an_internal_span_inside_a_turn_is_still_overhead() -> None:
     assert rollup["startup_s"] == pytest.approx(0.0)
     assert rollup["wall_time_s"] == pytest.approx(4.0)
     assert rollup["overhead_s"] == pytest.approx(4.0)
+
+
+def test_the_simulated_shopper_is_not_charged_to_the_architecture() -> None:
+    """Apparatus time sits inside the session but between the turns.
+
+    This was a live bug too, and the same shape as the warm-up above: an LLM
+    shopper taking a second to decide what to say next sat inside the session
+    span with no model or tool span of the architecture's to account for it.
+    V0, which makes no model call at all, was reported as spending 8.8 s per
+    session on orchestration overhead.
+    """
+    # session 0->10, holding a 1s turn and an 8s shopper call between turns.
+    # The shopper's own model call nests inside it, and must not be subtracted
+    # a second time on its own account.
+    clock = ScriptedClock([0.0, 0.0, 1.0, 1.0, 1.0, 8.5, 9.0, 10.0])
+    tracer = Tracer(clock=clock)
+    with tracer.span("session", SpanKind.SESSION):
+        with tracer.span("turn", SpanKind.TURN):
+            pass
+        with (
+            tracer.span("shopper.react", SpanKind.INTERNAL, **{APPARATUS_ATTRIBUTE: True}),
+            tracer.span("llm.call", SpanKind.MODEL, **{APPARATUS_ATTRIBUTE: True}),
+        ):
+            pass
+
+    rollup = tracer.rollup()
+    assert rollup["apparatus_s"] == pytest.approx(8.0)
+    assert rollup["wall_time_s"] == pytest.approx(2.0), "the session minus the shopper"
+    assert rollup["model_time_s"] == pytest.approx(0.0), "the shopper's model call is not V0's"
+    assert rollup["model_calls"] == 0
+    assert rollup["overhead_s"] == pytest.approx(2.0)
+
+
+def test_apparatus_at_the_root_is_not_counted_twice() -> None:
+    """A span cannot be both startup and apparatus, or wall is subtracted twice."""
+    tracer = Tracer(clock=ScriptedClock([0.0, 3.0, 3.0, 5.0]))
+    with tracer.span("shopper.opening", SpanKind.INTERNAL, **{APPARATUS_ATTRIBUTE: True}):
+        pass
+    with tracer.span("turn", SpanKind.TURN):
+        pass
+
+    rollup = tracer.rollup()
+    assert rollup["startup_s"] == pytest.approx(0.0)
+    assert rollup["apparatus_s"] == pytest.approx(3.0)
+    assert rollup["wall_time_s"] == pytest.approx(2.0)
 
 
 def test_overhead_never_goes_negative() -> None:

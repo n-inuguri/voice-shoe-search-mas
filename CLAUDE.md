@@ -63,10 +63,13 @@ Carried into M2 from M1:
 - ~~Warm the CLIP text encoder at startup.~~ Done 2026-11-19. It was three costs, not one:
   encoder construction, a first encode per token-tensor shape (MPS compiles per shape), then
   steady state. `tools.warm()` does both halves at the `n=1` shape every online turn uses.
-- ~~V1 still runs a literal fake LLM~~, and the shopper is still scripted, so no V0-versus-V1
-  number means anything about agents yet. **Half retired 2026-11-20**: V1 now thinks with
-  `qwen3:8b` through Ollama (D26). The shopper caveat stands and still prints with the
-  harness output.
+- ~~V1 still runs a literal fake LLM, and the shopper is still scripted, so no V0-versus-V1
+  number means anything about agents yet.~~ **Retired 2026-11-20.** V1 thinks with
+  `qwen3:8b` (D26) and the shopper is `llama3.2-vision:11b` (D28). Both defaults stay
+  fake/scripted, because that is what runs free and deterministically in CI; the harness
+  now assembles its caveats from what actually ran, so a stale one cannot be quoted.
+  What remains to be said: the LLM shopper is more natural than the script, not natural —
+  it still works from a list of attributes it was handed.
 
 ## Current milestone: M2, due Fri 2026-11-27
 
@@ -93,8 +96,13 @@ Must:
 - [x] Warm the encoder at startup, and show the cold start gone in a trace (done 2026-11-19:
       first search 5,880 ms -> 22.8 ms, load now a visible `encoder.warm` span; `--no-warm`
       reproduces the old behaviour)
-- [ ] LLM shopper simulator v1, a different model family from the system's own (D8), behind the
-      existing `Shopper` protocol
+- [x] LLM shopper simulator v1, a different model family from the system's own (D8), behind the
+      existing `Shopper` protocol (done 2026-11-20: `LLMShopper`, `llama3.2-vision:11b`,
+      D28. `--shopper llm` and `--agent-backend ollama` on the harness, so both halves of
+      a V0-versus-V1 comparison can be real at once. It says things a slot table cannot —
+      "a bit of a block heel" — and its own spend is kept out of the architecture's. The
+      first run charged the shopper's thinking to V0 as 8.8 s of orchestration overhead;
+      `eval.apparatus` spans fix it, the same way startup spans were already fixed)
 - [ ] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
 - [ ] Lab-notebook entries as results land
 

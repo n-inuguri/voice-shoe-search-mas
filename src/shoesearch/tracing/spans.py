@@ -52,6 +52,16 @@ class SpanKind(StrEnum):
     INTERNAL = "internal"
 
 
+#: Marks a span as **measurement apparatus** rather than work the system did:
+#: the simulated shopper thinking, principally. Such a span sits inside the
+#: session but between turns, so it is not a root and ``startup_spans`` cannot
+#: catch it. Left in, an LLM shopper taking a second to decide what to say next
+#: is charged to the architecture as orchestration overhead -- which read as
+#: V0, a pipeline that makes no model call at all, spending 8.8 s per session
+#: on orchestration. Same failure as the warm-up, same remedy.
+APPARATUS_ATTRIBUTE = "eval.apparatus"
+
+
 @dataclass
 class Span:
     """One timed unit of work."""
@@ -163,25 +173,46 @@ class Tracer:
         it and is not a root, which is what makes this test reliable rather
         than a name match.
         """
-        return [s for s in self.roots() if s.kind is SpanKind.INTERNAL]
+        return [
+            s
+            for s in self.roots()
+            if s.kind is SpanKind.INTERNAL and not s.attributes.get(APPARATUS_ATTRIBUTE)
+        ]
+
+    def apparatus_spans(self) -> list[Span]:
+        """The **outermost** spans the evaluation produced, not the system.
+
+        Outermost only, because these durations get summed and subtracted: an
+        apparatus span's children are apparatus too, and counting a shopper's
+        model call as well as the shopper turn that contains it subtracts the
+        same seconds twice.
+        """
+        flagged = {s.span_id for s in self.spans if s.attributes.get(APPARATUS_ATTRIBUTE)}
+        return [s for s in self.spans if s.span_id in flagged and s.parent_id not in flagged]
 
     def rollup(self) -> dict:
         """Per-session totals, as the harness and run store record them."""
         turns = self.of_kind(SpanKind.TURN)
-        model_spans = self.of_kind(SpanKind.MODEL)
+        model_spans = [
+            s for s in self.of_kind(SpanKind.MODEL) if not s.attributes.get(APPARATUS_ATTRIBUTE)
+        ]
         # Startup is separated before anything else is computed. Left in, a
         # 5.6 s encoder warm-up lands in wall time with no model or tool span
         # to account for it, and is therefore reported as *orchestration
         # overhead* -- the one number the architecture comparison turns on.
         startup = sum(s.duration_s for s in self.startup_spans())
-        wall = sum(s.duration_s for s in self.roots()) - startup
-        model_time = self.total_time(SpanKind.MODEL)
+        # Apparatus comes off for the same reason startup does: it is time the
+        # session span contains but the system under test did not spend.
+        apparatus = sum(s.duration_s for s in self.apparatus_spans())
+        wall = sum(s.duration_s for s in self.roots()) - startup - apparatus
+        model_time = sum(s.duration_s for s in model_spans)
         tool_time = self.total_time(SpanKind.TOOL)
         return {
             "trace_id": self.trace_id,
             "spans": len(self.spans),
             "turns": len(turns),
             "startup_s": startup,
+            "apparatus_s": apparatus,
             "wall_time_s": wall,
             "model_time_s": model_time,
             "tool_time_s": tool_time,

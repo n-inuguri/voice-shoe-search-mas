@@ -47,6 +47,7 @@ from shoesearch.agents.interface import (
     Utterance,
 )
 from shoesearch.tracing import NullTracer, SpanKind, Tracer
+from shoesearch.tracing.spans import APPARATUS_ATTRIBUTE
 
 #: Session length cap, from the protocol.
 MAX_TURNS = 8
@@ -90,6 +91,21 @@ class SessionResult:
     target_constraints: dict[str, list[str]] = field(default_factory=dict)
     model_calls: int = 0
     model_tokens: int = 0
+    #: The shopper's own model spend, kept apart from the architecture's. A
+    #: simulated shopper is measurement apparatus: folding its tokens into
+    #: ``model_tokens`` would charge V0 -- which makes no model call at all --
+    #: for the cost of being evaluated.
+    shopper_calls: int = 0
+    shopper_tokens: int = 0
+    #: Turns where the shopper's reply could not be parsed and the scripted
+    #: understudy answered instead. Many of these means the run is reporting
+    #: on the parser rather than on the architecture.
+    shopper_fallbacks: int = 0
+    #: The shopper said "that's the one" when the target was not on the grid.
+    #: A real outcome, recorded rather than scored as a win.
+    false_accept: bool = False
+    #: Turns the shopper spent restating something it had already said.
+    shopper_repeats: int = 0
 
     def success_at(self, k: int) -> bool:
         return k in self.first_hit_turn
@@ -123,6 +139,11 @@ class SessionResult:
             "turn_count": len(self.turns),
             "model_calls": self.model_calls,
             "model_tokens": self.model_tokens,
+            "shopper_calls": self.shopper_calls,
+            "shopper_tokens": self.shopper_tokens,
+            "shopper_fallbacks": self.shopper_fallbacks,
+            "false_accept": self.false_accept,
+            "shopper_repeats": self.shopper_repeats,
             "turns": [t.as_dict() for t in self.turns],
         }
 
@@ -157,8 +178,13 @@ async def run_session(
     result.target_constraints = constraints
 
     state = SessionState(session_id=result.session_id)
-    utterance = shopper.opening()
     tracer = tracer or NullTracer()
+
+    # The shopper is timed on the session's own tracer, so its cost is visible
+    # in the trace rather than inferred -- but flagged as apparatus, so the
+    # rollup does not charge it to the architecture.
+    def _apparatus(name: str):  # noqa: ANN202
+        return tracer.span(name, SpanKind.INTERNAL, **{APPARATUS_ATTRIBUTE: True})
 
     # The session span is the root; every turn, model call and tool call
     # hangs off it, which is what makes the overhead subtraction possible.
@@ -167,6 +193,9 @@ async def run_session(
         SpanKind.SESSION,
         **{"session.architecture": name, "session.target": shopper.target_id},
     ):
+        with _apparatus("shopper.opening"):
+            utterance = shopper.opening()
+
         for turn in range(1, max_turns + 1):
             record = TurnRecord(turn=turn, utterance=utterance)
             started = time.perf_counter()
@@ -214,7 +243,8 @@ async def run_session(
                 result.done_reason = str(finished)
                 break
 
-            reply = shopper.react(record.shown, attributes)
+            with _apparatus("shopper.react"):
+                reply = shopper.react(record.shown, attributes)
             if reply is None:
                 gave_up = getattr(shopper, "gave_up", False)
                 result.done_reason = str(DoneReason.ABANDONED if gave_up else DoneReason.SATISFIED)
@@ -227,5 +257,16 @@ async def run_session(
     if router is not None:
         result.model_calls = getattr(router, "call_count", 0)
         result.model_tokens = getattr(router, "total_tokens", 0)
+
+    # Read through duck typing rather than a second protocol: a scripted
+    # shopper has none of these, and absence must read as zero rather than
+    # force every shopper to carry fields it cannot fill.
+    shopper_router = getattr(shopper, "router", None)
+    if shopper_router is not None:
+        result.shopper_calls = getattr(shopper_router, "call_count", 0)
+        result.shopper_tokens = getattr(shopper_router, "total_tokens", 0)
+    result.shopper_fallbacks = int(getattr(shopper, "fallbacks", 0))
+    result.false_accept = bool(getattr(shopper, "false_accepts", 0))
+    result.shopper_repeats = int(getattr(shopper, "repeats", 0))
 
     return result
