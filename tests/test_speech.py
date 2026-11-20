@@ -160,17 +160,25 @@ def test_the_transcript_carries_what_it_cost() -> None:
 
 
 def test_settings_reach_the_model_rather_than_being_decorative() -> None:
-    """D21 is config, so a change to the config must change the call.
+    """The checkpoint decision is config, so the config must reach the call.
 
-    Pinned because the defaults were measured: if ``vad_filter`` quietly
-    stopped being passed, silence would start transcribing as "Thank you."
-    again and nothing else here would notice.
+    Asserted against ``SpeechConfig`` rather than against literals: the
+    measured values have already changed twice (D21 -> D23 -> D24) and a test
+    that pins them fails on the decision instead of on the wiring it exists to
+    guard.
+
+    ``vad_filter`` is the exception and *is* pinned to True. It is not a tuning
+    knob: with it off, silence transcribes as "Thank you." -- and, as the
+    checkpoint spike found the hard way, measuring with it off compares a
+    configuration the system never runs.
     """
+    speech = Config().speech
     stt, stub = make_stt()
     stt.transcribe(speech_like(1.0))
     assert stub.calls[0]["vad_filter"] is True
-    assert stub.calls[0]["beam_size"] == 1
-    assert stub.calls[0]["language"] == "en"
+    assert speech.stt_vad_filter is True
+    assert stub.calls[0]["beam_size"] == speech.stt_beam_size
+    assert stub.calls[0]["language"] == speech.stt_language
 
 
 def test_a_different_config_is_honoured() -> None:

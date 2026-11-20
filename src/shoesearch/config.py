@@ -115,24 +115,26 @@ class SpeechConfig:
         whenever the key is released a moment early. VAD suppressed all of it
         in every probe, synthetic and recorded alike.
 
-    ``beam_size`` is 1 because 5 bought nothing a real voice could tell apart,
-    for +70 ms: with a median utterance of five words there is almost nothing
-    for a beam search to be uncertain about.
+    ``beam_size`` is **5**, which reversed twice before the measurement
+    matched production. On synthetic speech a beam bought nothing, because
+    there was nothing to be uncertain about. On a real voice, scored with VAD
+    on, it is worth 5 points of turn-weighted accuracy for +70 ms -- and it is
+    what turns "in suede", the single most common error at 9 of 179 turns,
+    from a miss into a hit.
     """
 
     #: Whisper checkpoint. English-only: same size as the multilingual one,
     #: better English WER, and no language-detection pass.
     #:
-    #: ``small.en``, not ``medium.en``: on recorded speech they are level on
-    #: accuracy (0.816 against 0.821 turn-weighted exact, inside noise) while
-    #: this one is 2.5x faster, and it fails *visibly* rather than
-    #: confidently -- ``medium.en`` turned "knee high for women" into "knee
-    #: high for men", which searches the wrong half of the catalogue without
-    #: anyone noticing.
-    stt_model: str = "small.en"
+    #: ``medium.en`` (D24). This was briefly ``small.en`` under D23, decided
+    #: on a measurement taken with VAD **off** -- which the system never runs,
+    #: since ``stt_vad_filter`` is mandatory. VAD trims audio before the
+    #: encoder sees it, so it changes transcripts rather than only suppressing
+    #: silence, and with it on ``medium.en`` leads by 5.6 points.
+    stt_model: str = "medium.en"
     stt_device: str = "mps"
     stt_compute_type: str = "float16"
-    stt_beam_size: int = 1
+    stt_beam_size: int = 5
     stt_vad_filter: bool = True
     stt_language: str = "en"
     #: What Whisper expects. Anything else has to be resampled first.

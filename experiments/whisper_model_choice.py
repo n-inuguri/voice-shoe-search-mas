@@ -633,6 +633,13 @@ def main() -> int:
     )
     parser.add_argument("--device", default="", help="restrict the grid to 'cpu' or 'mps'")
     parser.add_argument(
+        "--no-vad",
+        dest="vad",
+        action="store_false",
+        help="score with VAD off, which is what this did before 2026-11-20 and is "
+        "*not* how the system runs (D21). Kept so the difference can be shown.",
+    )
+    parser.add_argument(
         "--audio",
         choices=("synthetic", "recorded"),
         default="synthetic",
@@ -741,11 +748,19 @@ def main() -> int:
 
         # One throwaway pass: the first call compiles and allocates, exactly
         # the cold start the CLIP encoder taught us to pay outside a turn.
-        runner.transcribe(clips[phrases[0]])
+        runner.transcribe(clips[phrases[0]], vad=args.vad)
 
+        # **With VAD on, matching production.** This scored with it off until
+        # 2026-11-20, which measured a configuration the system never runs:
+        # D21 made `vad_filter=True` mandatory, and VAD trims the audio before
+        # the encoder sees it, so it changes transcripts and not just silence
+        # handling ("in suede" is heard as "in swed" without it and "in
+        # swivel" with it). The two probes below deliberately keep their own
+        # setting: the window probe pads with silence, which VAD would trim,
+        # defeating the thing it measures.
         scored = Scored(runner.label, runner.load_s, vocabulary=vocabulary)
         for phrase in phrases:
-            heard, elapsed = runner.transcribe(clips[phrase])
+            heard, elapsed = runner.transcribe(clips[phrase], vad=args.vad)
             scored.add(phrase, heard, elapsed, weight=counts_by_phrase[phrase])
         results.append(scored)
 
