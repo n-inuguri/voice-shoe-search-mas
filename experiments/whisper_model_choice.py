@@ -294,12 +294,91 @@ class Runner:
 
 _PUNCTUATION = re.compile(r"[^a-z0-9' ]+")
 
+#: Contractions, expanded on **both** sides before anything is compared.
+#:
+#: This was missing, and synthetic speech hid it completely. Kokoro *says*
+#: "I'm" as a contraction and Whisper writes it back as "I'm", so reference
+#: and hypothesis agreed and the omission cost nothing. A real speaker makes
+#: the same two syllables and Whisper writes "I am" -- a flawless
+#: transcription that this scorer called an error, on 60 of the 179 turns
+#: (33.5%), identically in all nine configurations.
+#:
+#: That last detail is the tell worth remembering: when every configuration
+#: fails on exactly the same phrases, the fault is in the scorer, not in any
+#: model.
+#:
+#: Expanding is Whisper's own convention (its ``EnglishTextNormalizer`` does
+#: the same), and because it is applied to reference and hypothesis alike it
+#: cannot flatter a model. It only stops a *writing* convention being counted
+#: as a *hearing* error.
+_CONTRACTIONS = {
+    "i'm": "i am",
+    "i've": "i have",
+    "i'd": "i would",
+    "i'll": "i will",
+    "it's": "it is",
+    "that's": "that is",
+    "there's": "there is",
+    "what's": "what is",
+    "let's": "let us",
+    "don't": "do not",
+    "doesn't": "does not",
+    "didn't": "did not",
+    "isn't": "is not",
+    "aren't": "are not",
+    "wasn't": "was not",
+    "won't": "will not",
+    "can't": "cannot",
+    "couldn't": "could not",
+    "wouldn't": "would not",
+    "shouldn't": "should not",
+    "you're": "you are",
+    "they're": "they are",
+    "we're": "we are",
+    "you've": "you have",
+}
+
+
+def expand_contractions(text: str) -> str:
+    """Rewrite contractions to their long form, word by word."""
+    return " ".join(_CONTRACTIONS.get(word, word) for word in text.split())
+
+
+def boundary_only(reference: str, hypothesis: str) -> bool:
+    """Would joining or splitting words alone make these identical?
+
+    Separates two failures that look the same in a diff and are not the same
+    thing: "firstwalker" heard as "first walker" (the catalogue's spelling is
+    the odd one) from "in suede" heard as "in a sphere" (the model was
+    wrong). Both still count as misses -- see ``normalise`` -- but they are
+    labelled, so the boundary class can never be mistaken for mishearing.
+    """
+    return reference.replace(" ", "") == hypothesis.replace(" ", "")
+
+
+def slot_view(text: str, vocabulary: object) -> dict[str, str]:
+    """What V0 would actually extract from this text.
+
+    Exact match is a *proxy*. Nothing downstream compares strings to the
+    script: V0 fills slots from the catalogue vocabulary and searches on
+    those, so the question that decides whether a transcript is good enough
+    is whether it yields the same slots the shopper's own words would.
+
+    Measured with V0's own ``extract_slots``, not a copy of it, so this
+    cannot drift away from the thing it is predicting.
+    """
+    from shoesearch.agents.v0_pipeline import extract_slots
+
+    return extract_slots(text, vocabulary).filled()  # type: ignore[arg-type]
+
 
 def normalise(text: str) -> str:
-    """Lowercase, strip punctuation, collapse whitespace.
+    """Lowercase, strip punctuation, expand contractions, collapse whitespace.
 
     Whisper writes "In leather." for "in leather"; scoring that as an error
-    would measure its capitalisation policy, not its hearing.
+    would measure its capitalisation policy, not its hearing. The same
+    argument applies to "I am" for "I'm", which is why ``_CONTRACTIONS``
+    exists.
 
     It deliberately does **not** collapse word boundaries, which costs every
     checkpoint one apparent error: Zappos spells a sub-category "Firstwalker",
@@ -310,7 +389,7 @@ def normalise(text: str) -> str:
     "first walker" will not match the catalogue's "firstwalker" either.
     Better to let it show up here than to discover it in the pilot.
     """
-    return " ".join(_PUNCTUATION.sub(" ", text.lower()).split())
+    return expand_contractions(" ".join(_PUNCTUATION.sub(" ", text.lower()).split()))
 
 
 def word_errors(reference: str, hypothesis: str) -> tuple[int, int]:
@@ -346,6 +425,14 @@ class Scored:
     mismatches: list[tuple[str, str, int]] = field(default_factory=list)
     weighted_exact: int = 0
     weighted_total: int = 0
+    #: V0's slot vocabulary, when the catalogue is available. Without it the
+    #: slot columns are simply not reported, rather than reported as zero.
+    vocabulary: object | None = None
+    weighted_slot_agree: int = 0
+    #: (said, heard, slots from what was said, slots from what was heard, weight).
+    slot_misses: list[tuple[str, str, dict[str, str], dict[str, str], int]] = field(
+        default_factory=list
+    )
 
     def add(self, said: str, heard: str, elapsed: float, weight: int = 1) -> None:
         reference, hypothesis = normalise(said), normalise(heard)
@@ -357,6 +444,13 @@ class Scored:
         self.weighted_exact += weight if correct else 0
         if not correct:
             self.mismatches.append((said, heard.strip(), weight))
+        if self.vocabulary is not None:
+            said_slots = slot_view(said, self.vocabulary)
+            heard_slots = slot_view(heard, self.vocabulary)
+            if said_slots == heard_slots:
+                self.weighted_slot_agree += weight
+            else:
+                self.slot_misses.append((said, heard.strip(), said_slots, heard_slots, weight))
         errors, length = word_errors(reference, hypothesis)
         self.errors += errors
         self.ref_words += length
@@ -380,6 +474,17 @@ class Scored:
         answers a different question: how many of the phrase *types* work.
         """
         return self.weighted_exact / self.weighted_total if self.weighted_total else 0.0
+
+    @property
+    def slot_rate(self) -> float | None:
+        """Turn-weighted share of turns where V0 would extract the same slots.
+
+        ``None`` when no vocabulary was available, so a missing catalogue
+        reads as "not measured" rather than as a score of zero.
+        """
+        if self.vocabulary is None or not self.weighted_total:
+            return None
+        return self.weighted_slot_agree / self.weighted_total
 
     def p(self, percentile: float) -> float:
         ordered = sorted(self.latencies)
@@ -465,27 +570,44 @@ def summarise(
     print("=" * 78)
     print(
         f"{'config':38} {'load':>7} {'p50':>8} {'p95':>8} "
-        f"{'exact':>7} {'/turn':>7} {'WER':>7} {'cat':>4}"
+        f"{'exact':>7} {'/turn':>7} {'slots':>7} {'WER':>7} {'cat':>4}"
     )
     for scored in results:
         verdict = "" if scored.p(95) * 1000 <= budget_ms else "  <- over budget"
+        slots = scored.slot_rate
+        slot_cell = f"{slots:7.3f}" if slots is not None else f"{'--':>7}"
         print(
             f"{scored.label:38} {scored.load_s:6.2f}s "
             f"{scored.p(50) * 1000:7.1f}ms {scored.p(95) * 1000:7.1f}ms "
-            f"{scored.exact_rate:7.3f} {scored.turn_exact_rate:7.3f} {scored.wer:7.3f} "
-            f"{len(scored.catastrophic):4d}{verdict}"
+            f"{scored.exact_rate:7.3f} {scored.turn_exact_rate:7.3f} {slot_cell} "
+            f"{scored.wer:7.3f} {len(scored.catastrophic):4d}{verdict}"
         )
     print(
         "\n'exact' counts the 43 phrase types equally; '/turn' weights each by how\n"
         "often the shopper says it across the 179 turns. They diverge exactly when\n"
-        "the failures land on common phrases, which is the case worth catching."
+        "the failures land on common phrases, which is the case worth catching.\n"
+        "'slots' is the one that decides anything: the share of turns where V0's own\n"
+        "extract_slots pulls the same slots out of what was heard as out of what was\n"
+        "said. A transcript can miss a word and still search identically."
     )
     for scored in results:
         if scored.mismatches:
-            print(f"\n  {scored.label} missed:")
+            boundary = sum(
+                w for s, h, w in scored.mismatches if boundary_only(normalise(s), normalise(h))
+            )
+            note = f", {boundary} of them word-boundary only" if boundary else ""
+            print(f"\n  {scored.label} missed{note}:")
             for said, heard, weight in sorted(scored.mismatches, key=lambda m: -m[2]):
                 share = weight / scored.weighted_total * 100
+                tag = " [boundary]" if boundary_only(normalise(said), normalise(heard)) else ""
+                print(f'    {weight:3d}x ({share:4.1f}% of turns)  "{said}" -> "{heard}"{tag}')
+    for scored in results:
+        if scored.slot_misses:
+            print(f"\n  {scored.label}, turns where V0 would search differently:")
+            for said, heard, want, got, weight in sorted(scored.slot_misses, key=lambda m: -m[4]):
+                share = weight / scored.weighted_total * 100
                 print(f'    {weight:3d}x ({share:4.1f}% of turns)  "{said}" -> "{heard}"')
+                print(f"         slots {want or '{}'} -> {got or '{}'}")
     print(
         f"\nbars: p95 <= {budget_ms:.0f} ms, exact >= {exact_bar:.2f}, "
         "catastrophic = transcripts sharing no word with what was said"
@@ -589,6 +711,18 @@ def main() -> int:
         )
         return 0
 
+    # V0's slot vocabulary, if the catalogue has been ingested. Optional on
+    # purpose: this spike is about choosing a checkpoint and should still run
+    # on a machine that has not built the catalogue yet.
+    vocabulary: object | None = None
+    if config.paths.db_path.exists():
+        from shoesearch.agents.v0_pipeline import Vocabulary
+
+        vocabulary = Vocabulary.from_catalogue(config)
+        print("V0 slot vocabulary loaded; 'slots' column is live")
+    else:
+        print(f"no catalogue at {config.paths.db_path}; skipping the 'slots' column")
+
     results: list[Scored] = []
     windows: dict[str, list[tuple[float, float]]] = {}
     silences: dict[str, dict[str, str]] = {}
@@ -609,7 +743,7 @@ def main() -> int:
         # the cold start the CLIP encoder taught us to pay outside a turn.
         runner.transcribe(clips[phrases[0]])
 
-        scored = Scored(runner.label, runner.load_s)
+        scored = Scored(runner.label, runner.load_s, vocabulary=vocabulary)
         for phrase in phrases:
             heard, elapsed = runner.transcribe(clips[phrase])
             scored.add(phrase, heard, elapsed, weight=counts_by_phrase[phrase])
@@ -650,8 +784,26 @@ def main() -> int:
         for s in results
         if s.p(95) * 1000 <= args.budget_ms and s.turn_exact_rate >= args.exact_bar
     ]
+    # Reported whether or not the exact bar passes, because it is the number
+    # that predicts the pilot. The exact bar is left exactly as D21 agreed it;
+    # moving a bar after seeing the data is how M1's go/no-go went wrong.
+    measured = [s for s in results if s.slot_rate is not None]
+    if measured:
+        print("\nTurns where V0 would search identically, within the latency budget:")
+        for scored in sorted(measured, key=lambda s: -(s.slot_rate or 0)):
+            over = "" if scored.p(95) * 1000 <= args.budget_ms else "   (over budget)"
+            print(
+                f"  {scored.label:38} slots {scored.slot_rate:.3f}   "
+                f"p95 {scored.p(95) * 1000:6.0f} ms{over}"
+            )
+        print(
+            "\nThis is evidence, not a verdict: the agreed D21 bar is exact match, and\n"
+            "swapping in a kinder metric after seeing the numbers is precisely the\n"
+            "mistake D15 made. Changing the bar is a decision to record, not a default."
+        )
+
     if not passing:
-        print("No configuration met both bars. Do not pick one on latency alone.")
+        print("\nNo configuration met both bars. Do not pick one on latency alone.")
         return 1
     best = max(passing, key=lambda s: (round(s.turn_exact_rate, 3), -s.p(95)))
     print(f"{len(passing)} of {len(results)} configurations met both bars.")
