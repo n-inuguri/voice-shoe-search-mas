@@ -118,6 +118,12 @@ class Vocabulary:
     materials: Mapping[str, str] = field(default_factory=dict)
     closures: Mapping[str, str] = field(default_factory=dict)
     brands: Mapping[str, str] = field(default_factory=dict)
+    #: Sub-category key -> the category keys the catalogue files it under.
+    #: Used to decide whether a sub-category and a category may legitimately
+    #: match the same words ("Boat Shoes" really is in Shoes) or whether the
+    #: shorter match is a coincidence of spelling. Empty when the vocabulary
+    #: was not built from a catalogue; see :func:`_is_recorded_parent`.
+    sub_category_parents: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_values(
@@ -128,9 +134,11 @@ class Vocabulary:
         materials: Iterable[str] = (),
         closures: Iterable[str] = (),
         brands: Iterable[str] = (),
+        sub_category_parents: Mapping[str, tuple[str, ...]] | None = None,
     ) -> Vocabulary:
         index = lambda values: {slot_key(v): v for v in values if v and slot_key(v)}  # noqa: E731
         return cls(
+            sub_category_parents=dict(sub_category_parents or {}),
             categories=index(categories),
             sub_categories=index(sub_categories),
             genders=index(genders),
@@ -169,7 +177,17 @@ class Vocabulary:
                     )
                 ]
 
+            parents: dict[str, tuple[str, ...]] = {}
+            for sub, category in connection.execute(
+                "SELECT DISTINCT sub_category, category FROM items "
+                "WHERE sub_category IS NOT NULL AND category IS NOT NULL"
+            ):
+                key, parent = slot_key(sub), slot_key(category)
+                if key and parent and parent not in parents.get(key, ()):
+                    parents[key] = (*parents.get(key, ()), parent)
+
             return cls.from_values(
+                sub_category_parents=parents,
                 categories=column("category"),
                 sub_categories=column("sub_category"),
                 # Exploded, for the same reason materials are: ``gender`` is a
@@ -248,25 +266,100 @@ def _any_match(text: str, patterns: Sequence[str]) -> bool:
     return any(re.search(p, text) for p in patterns)
 
 
+#: Slot tables in resolution order. Explicit rather than alphabetical because
+#: ``sub_category`` must be offered before ``category`` when both match the
+#: same words, so the more specific value claims them.
+_SLOT_ORDER = ("sub_category", "category", "gender", "material", "closure")
+
+
+def _spans(words: Sequence[str], table: Mapping[str, str]) -> list[tuple[int, int, str, str]]:
+    """Every ``(start, end, key, value)`` this table matches, by word position."""
+    found: list[tuple[int, int, str, str]] = []
+    for key, value in table.items():
+        wanted = key.split()
+        width = len(wanted)
+        for start in range(len(words) - width + 1):
+            if list(words[start : start + width]) == wanted:
+                found.append((start, start + width, key, value))
+    return found
+
+
 def extract_slots(text: str, vocabulary: Vocabulary) -> Slots:
-    """Longest-match slot filling against the catalogue vocabulary."""
-    lowered = f" {slot_key(text)} "
+    """Longest-match slot filling, with the matched *words* claimed exclusively.
+
+    Matching each table independently reads the same words twice. "with a
+    lace up" filled ``closure`` with "Lace up" **and** ``material`` with
+    "Lace", because "lace" is also a catalogue material -- so V0 searched for
+    lace-made shoes nobody asked for, on 16 of the scripted shopper's 179
+    turns. "with an ankle strap" did the same to ``sub_category``, claiming
+    the shopper wanted ankle boots.
+
+    So a match now claims its span, and an overlapping shorter match is
+    dropped. Across the whole vocabulary exactly seven pairs can collide, and
+    **four of them must survive**: "Boat Shoes", "Crib Shoes", "Sneakers and
+    Athletic Shoes" and "Prewalker Boots" each contain their own category, and
+    that category is true of the item. The difference is not a special case to
+    hard-code but a fact in the catalogue -- in all four the contained word is
+    the sub-category's *recorded parent* -- so it is read from
+    ``sub_category_parents`` and checked rather than assumed. The other three
+    ("Lace up"/"Lace", "Ankle Strap"/"Ankle", "Ankle Wrap"/"Ankle") are
+    coincidences of spelling and are suppressed.
+    """
+    words = slot_key(text).split()
+    tables = {
+        "sub_category": vocabulary.sub_categories,
+        "category": vocabulary.categories,
+        "gender": vocabulary.genders,
+        "material": vocabulary.materials,
+        "closure": vocabulary.closures,
+    }
+    candidates = [
+        (slot, start, end, key, value)
+        for slot in _SLOT_ORDER
+        for start, end, key, value in _spans(words, tables[slot])
+    ]
+    # Widest span first, then the longer vocabulary string, then slot order:
+    # "Sneakers and Athletic Shoes" must beat "Shoes", "Lace up" beat "Lace".
+    candidates.sort(key=lambda c: (-(c[2] - c[1]), -len(c[3]), _SLOT_ORDER.index(c[0]), c[4]))
+
     slots = Slots()
-    for field_name, table in (
-        ("sub_category", vocabulary.sub_categories),
-        ("category", vocabulary.categories),
-        ("gender", vocabulary.genders),
-        ("material", vocabulary.materials),
-        ("closure", vocabulary.closures),
-    ):
-        match = _longest_match(lowered, table)
-        if match:
-            setattr(slots, field_name, match)
+    claimed: list[tuple[str, int, int, str]] = []
+    for slot, start, end, key, value in candidates:
+        if getattr(slots, slot) is not None:
+            continue
+        if any(
+            start < held_end
+            and held_start < end
+            and not _is_recorded_parent(vocabulary, slot, key, held_slot, held_key)
+            for held_slot, held_start, held_end, held_key in claimed
+        ):
+            continue
+        setattr(slots, slot, value)
+        claimed.append((slot, start, end, key))
+
+    lowered = f" {' '.join(words)} "
     for colour in COLOURS:
         if f" {colour} " in lowered:
             slots.colour = colour
             break
     return slots
+
+
+def _is_recorded_parent(
+    vocabulary: Vocabulary, slot: str, key: str, holder_slot: str, holder_key: str
+) -> bool:
+    """May ``key`` share words with ``holder_key`` because it is its parent?
+
+    Only a category inside a sub-category qualifies, and only when the
+    catalogue actually files that sub-category under it. When the vocabulary
+    carries no hierarchy -- ``from_values`` in tests -- the relationship is
+    allowed, since nothing is available to refute it and the catalogue's own
+    shape is the thing being stood in for.
+    """
+    if slot != "category" or holder_slot != "sub_category":
+        return False
+    parents = vocabulary.sub_category_parents
+    return not parents or key in parents.get(holder_key, ())
 
 
 def _longest_match(padded_text: str, table: Mapping[str, str]) -> str | None:

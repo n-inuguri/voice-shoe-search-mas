@@ -12,6 +12,46 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: V0 read the same words as two slots, and its false claims went to zero
+- Question: "with a lace up" filled `closure: Lace up` **and** `material: Lace` from the
+  same two words. How often do slot tables collide, and can it be arbitrated without
+  losing the collisions that are correct?
+- Setup: exhaustive scan of every cross-table containment in the catalogue vocabulary
+  (21 sub-categories, 4 categories, 4 genders, 63 materials, 19 closures); then
+  `extract_slots` rewritten to claim word spans, verified against
+  `experiments/fuzzy_slot_matching.py` on 400 templated and 30 handwritten queries.
+- Result:
+  - **Exactly 7 collisions exist in the whole vocabulary**, and they split cleanly:
+
+    | containing value | contains | keep? |
+    |---|---|---|
+    | `Lace up` (closure) | `Lace` (material) | no — coincidence of spelling |
+    | `Ankle Strap` (closure) | `Ankle` (sub-category) | no |
+    | `Ankle Wrap` (closure) | `Ankle` (sub-category) | no |
+    | `Boat Shoes` (sub-category) | `Shoes` (category) | **yes** |
+    | `Crib Shoes` (sub-category) | `Shoes` (category) | **yes** |
+    | `Sneakers and Athletic Shoes` | `Shoes` (category) | **yes** |
+    | `Prewalker Boots` (sub-category) | `Boots` (category) | **yes** |
+  - **The rule is in the data, not in a special case.** In all four keepers the contained
+    word is the sub-category's *recorded parent* — checked against the catalogue's 21
+    `(sub_category, category)` pairs, where it holds in every instance. So a match now
+    claims its span and a shorter overlapping match is dropped, unless it is a category
+    the catalogue actually files that sub-category under. All 7 resolve correctly.
+  - **V0's false claims on clean templated text: 4.5% -> 0.0%** (400 queries, judged
+    against each target item's own attributes). Handwritten: 10.0% -> 6.7%.
+  - Turn-weighted slot agreement is unchanged at 0.888, which is the expected shape: the
+    spurious `Lace` appeared on *both* sides of that comparison, so it cancelled. Agreement
+    measures whether transcription preserved the slots; it cannot see a slot that was
+    wrong before anyone spoke. **Correctness and agreement are different things**, and
+    only the false-claim measure moved.
+- What it means / next step: the "16 turns" estimate for the lace-up bug was the turn
+  count, not the damage — the damage was that V0 searched for a material nobody named, on
+  every one of them. Found and **not** fixed, a different defect: `Flat` and `Athletic`
+  are real sub-categories filed under *Sandals* whose names are ordinary adjectives, so
+  "flat ballet shoes for women" yields `category: Shoes` with `sub_category: Flat`, which
+  is **unsatisfiable** — nothing is in both. Now detectable, since the parent map exists.
+  2 of 30 handwritten queries, too little to justify a behaviour change yet. Next: V1.
+
 ## 2026-11-20: fuzzy slot matching is not needed, because three things were broken
 - Question: the STT residual looked like near-misses against a closed vocabulary
   ("in swed" for Suede). Does fuzzy slot matching recover them without inventing slots?

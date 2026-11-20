@@ -192,6 +192,13 @@ def fuzzy_slots(
     Colour is deliberately left exact. It is a short hand-written list of
     common words, and "black"/"block"/"blank" are one edit apart: fuzzing it
     buys nothing the catalogue vocabulary needs and risks a lot.
+
+    **This matches each table independently, as V0 did before D25's span
+    arbitration.** Not updated, because the comparison it exists for is
+    already settled: fuzzy matching was rejected on a like-for-like baseline,
+    and every later fix has made exact matching better. The rows below
+    therefore understate the fuzzy matchers, and the rejection holds a
+    fortiori. Re-implement this if the question is ever genuinely reopened.
     """
     lowered = " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
     slots: dict[str, str] = {}

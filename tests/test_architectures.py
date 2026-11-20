@@ -148,6 +148,46 @@ def test_v0_prefers_the_longest_vocabulary_match() -> None:
     assert slots.sub_category == "Sneakers and Athletic Shoes"
 
 
+def test_v0_does_not_read_the_same_words_as_two_slots() -> None:
+    """ "with a lace up" is a closure, not a request for lace.
+
+    Regression: tables were matched independently, so "lace up" filled
+    ``closure`` and "lace" filled ``material`` from the same two words, and V0
+    searched for lace-made shoes on 16 of the scripted shopper's 179 turns.
+    """
+    vocab = Vocabulary.from_values(closures=["Lace up", "Ankle Strap"], materials=["Lace"])
+    assert extract_slots("with a lace up", vocab).filled() == {"closure": "Lace up"}
+    # The word alone, with nothing longer claiming it, still fills the slot.
+    assert extract_slots("in lace", vocab).filled() == {"material": "Lace"}
+
+
+def test_v0_keeps_a_category_its_sub_category_genuinely_belongs_to() -> None:
+    """ "Boat Shoes" contains "Shoes" and really is in it -- unlike "Lace up".
+
+    The difference is read from the catalogue hierarchy, not hard-coded: the
+    contained category survives only where it is the sub-category's recorded
+    parent.
+    """
+    vocab = Vocabulary.from_values(
+        categories=["Shoes", "Boots"],
+        sub_categories=["Boat Shoes", "Ankle"],
+        sub_category_parents={"boat shoes": ("shoes",)},
+    )
+    assert extract_slots("boat shoes", vocab).filled() == {
+        "sub_category": "Boat Shoes",
+        "category": "Shoes",
+    }
+
+    # Same spelling, wrong parent: the catalogue says this one is not in Shoes,
+    # so the overlap is a coincidence and the category is dropped.
+    mislabelled = Vocabulary.from_values(
+        categories=["Shoes", "Boots"],
+        sub_categories=["Boat Shoes"],
+        sub_category_parents={"boat shoes": ("boots",)},
+    )
+    assert extract_slots("boat shoes", mislabelled).filled() == {"sub_category": "Boat Shoes"}
+
+
 def test_v0_matches_a_hyphenated_catalogue_value() -> None:
     """The shopper says "slip-on" or "slip on"; the catalogue says "Slip-On".
 
