@@ -89,9 +89,28 @@ COLOURS = (
 )
 
 
+def slot_key(text: str) -> str:
+    """Fold text to the form slot matching compares in.
+
+    **Used for both sides, which is the entire point.** This used to be done
+    in two places: the shopper's words had punctuation stripped, while the
+    vocabulary was only lower-cased. Nine catalogue values contain a hyphen or
+    a semicolon, so they could never match anything -- "Mid-Calf", "Pull-on",
+    "Slip-On", "T-Strap", "Full-grain leather". The shopper said "with a
+    slip-on", V0 extracted no closure at all, and nothing anywhere said so.
+
+    That cost 31 of the scripted shopper's 179 turns (17.3%) **with a perfect
+    transcript**, "with a slip-on" alone being 17 of them. It stayed invisible
+    because every measurement compared V0 against V0: the spike scored slots
+    from the transcript against slots from the true text, and both sides
+    dropped the same values.
+    """
+    return " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
+
+
 @dataclass(frozen=True)
 class Vocabulary:
-    """Slot values, lower-cased, mapped back to their catalogue spelling."""
+    """Slot values, folded by :func:`slot_key`, mapped back to their spelling."""
 
     categories: Mapping[str, str] = field(default_factory=dict)
     sub_categories: Mapping[str, str] = field(default_factory=dict)
@@ -110,7 +129,7 @@ class Vocabulary:
         closures: Iterable[str] = (),
         brands: Iterable[str] = (),
     ) -> Vocabulary:
-        index = lambda values: {v.lower(): v for v in values if v}  # noqa: E731
+        index = lambda values: {slot_key(v): v for v in values if v and slot_key(v)}  # noqa: E731
         return cls(
             categories=index(categories),
             sub_categories=index(sub_categories),
@@ -130,7 +149,7 @@ class Vocabulary:
         (see the notebook entry for 2026-11-17). Matching against the raw
         strings would miss most of the catalogue.
         """
-        from shoesearch.catalogue.db import open_catalogue
+        from shoesearch.catalogue.db import open_catalogue, split_values
 
         with open_catalogue(config.paths.db_path, read_only=True) as connection:
 
@@ -153,7 +172,10 @@ class Vocabulary:
             return cls.from_values(
                 categories=column("category"),
                 sub_categories=column("sub_category"),
-                genders=column("gender"),
+                # Exploded, for the same reason materials are: ``gender`` is a
+                # raw column holding "Men;Women" and "Boys;Girls", which match
+                # nothing a shopper says and would be nonsense as a slot value.
+                genders=[g for raw in column("gender") for g in split_values(raw)],
                 materials=facet("material"),
                 closures=facet("closure"),
                 brands=column("brand"),
@@ -228,7 +250,7 @@ def _any_match(text: str, patterns: Sequence[str]) -> bool:
 
 def extract_slots(text: str, vocabulary: Vocabulary) -> Slots:
     """Longest-match slot filling against the catalogue vocabulary."""
-    lowered = f" {re.sub(r'[^a-z0-9 ]+', ' ', text.lower())} "
+    lowered = f" {slot_key(text)} "
     slots = Slots()
     for field_name, table in (
         ("sub_category", vocabulary.sub_categories),

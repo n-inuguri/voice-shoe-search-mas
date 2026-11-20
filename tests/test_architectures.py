@@ -148,6 +148,28 @@ def test_v0_prefers_the_longest_vocabulary_match() -> None:
     assert slots.sub_category == "Sneakers and Athletic Shoes"
 
 
+def test_v0_matches_a_hyphenated_catalogue_value() -> None:
+    """The shopper says "slip-on" or "slip on"; the catalogue says "Slip-On".
+
+    Regression: the text had punctuation stripped and the vocabulary did not,
+    so every hyphenated value was unmatchable. Nine real catalogue values were
+    affected, costing 17.3% of the scripted shopper's turns *with a perfect
+    transcript*. "with a slip-on" alone is 17 of 179 turns, and it silently
+    produced no closure at all.
+    """
+    for spoken in ("with a slip-on", "with a slip on", "with a Slip-On."):
+        assert extract_slots(spoken, VOCAB).closure == "Slip-On", spoken
+
+
+def test_v0_punctuation_cannot_drift_between_text_and_vocabulary() -> None:
+    """Both sides go through ``slot_key``, which is the only reason they agree."""
+    vocab = Vocabulary.from_values(closures=["T-Strap"], materials=["Full-grain leather"])
+    assert extract_slots("a t-strap in full-grain leather", vocab).closure == "T-Strap"
+    assert extract_slots("a t strap in full grain leather", vocab).material == (
+        "Full-grain leather"
+    )
+
+
 def test_v0_slot_query_is_readable() -> None:
     slots = Slots(colour="black", material="Leather", sub_category="Ankle", gender="Women")
     assert slots.as_query() == "black Leather Ankle for women"

@@ -213,4 +213,9 @@ def test_vocabulary_from_catalogue_uses_exploded_facets(dataset: tuple[Path, Pat
     assert vocabulary.brands["frye"] == "Frye"
     # Exploded, not the raw "Leather;Padded" string.
     assert set(vocabulary.materials) == {"leather", "suede", "synthetic"}
-    assert set(vocabulary.closures) == {"lace up", "zipper", "slip-on"}
+    # Keys are folded by ``slot_key``, the *same* function the shopper's words
+    # go through, so "Slip-On" is stored as "slip on" and a hyphen can no
+    # longer make a value unmatchable. The catalogue spelling is still what
+    # comes back out.
+    assert set(vocabulary.closures) == {"lace up", "zipper", "slip on"}
+    assert vocabulary.closures["slip on"] == "Slip-On"
