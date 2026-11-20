@@ -260,3 +260,35 @@ async def test_a_scripted_shopper_records_no_shopper_spend() -> None:
     )
     assert result.shopper_calls == 0
     assert not result.false_accept
+
+
+# --- the shopper must vary between runs ------------------------------------
+
+
+def test_the_shopper_samples_so_repeats_of_a_target_differ() -> None:
+    """D8 asks for 3 runs per target; greedy decoding makes them identical.
+
+    The system under test stays at temperature 0 (D26) -- a variant answering
+    differently each run cannot be compared. The *shopper* is the opposite
+    case: it is the input, and zero spread across seeds would collapse every
+    confidence interval to a point and report false precision.
+    """
+    from eval.run_harness import build_shopper
+    from shoesearch.config import Config
+
+    config = Config()
+    first = build_shopper("llm", TARGET, 17, config, config.llm.shopper_model)
+    second = build_shopper("llm", TARGET, 18, config, config.llm.shopper_model)
+
+    options = [s.router.backend().options for s in (first, second)]
+    assert options[0]["temperature"] > 0.0, "greedy would make the repeats identical"
+    assert options[0]["seed"] != options[1]["seed"], "the seed must reach the model"
+
+
+def test_the_scripted_shopper_stays_free_of_a_router() -> None:
+    """It must keep running in CI, with no Ollama and no model call."""
+    from eval.run_harness import build_shopper
+    from shoesearch.config import Config
+
+    shopper = build_shopper("scripted", TARGET, 17, Config(), "unused")
+    assert getattr(shopper, "router", None) is None

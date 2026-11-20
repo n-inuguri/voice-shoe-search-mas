@@ -91,7 +91,16 @@ def build_shopper(kind: str, target: Target, seed: int, config, model: str) -> S
     if kind == "llm":
         from shoesearch.llm.ollama import OllamaBackend
 
-        backend = OllamaBackend(model, host=config.llm.host)
+        # The seed reaches the model itself, and the temperature is non-zero,
+        # so repeats of the same target genuinely differ. Greedy decoding
+        # would make D8's three runs byte-identical and report a zero-width
+        # interval -- false precision dressed as determinism. Reproducibility
+        # is kept by the seed, not by refusing to sample.
+        backend = OllamaBackend(
+            model,
+            host=config.llm.host,
+            options={"temperature": config.llm.shopper_temperature, "seed": seed},
+        )
         router = ModelRouter({"shopper": backend}, default="shopper", tracer=Tracer())
         return LLMShopper(target=target, router=router, seed=seed)
     raise ValueError(f"unknown shopper {kind!r}")

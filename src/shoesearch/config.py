@@ -177,6 +177,14 @@ class LLMConfig:
     shopper_model: str = "llama3.2-vision:11b"
     #: Greedy. A variant that answers differently each run cannot be compared.
     temperature: float = 0.0
+    #: The shopper is the one thing that **must** vary between runs. D8 asks
+    #: for 3 runs per target; at temperature 0 those three are byte-identical,
+    #: because the prompt is identical and decoding is greedy -- so the spread
+    #: across seeds would be zero and every confidence interval would collapse
+    #: to a point. That is false precision, not determinism. The system under
+    #: test stays greedy; the input to it varies, which is what the repeats
+    #: are for. Ollama's own ``seed`` option carries the session seed.
+    shopper_temperature: float = 0.7
     timeout_s: float = 120.0
 
 
