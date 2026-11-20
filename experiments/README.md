@@ -41,7 +41,15 @@ for the same reason.
 - A dependency under test goes in the `experiments` optional extra, not in the main
   dependency list, until something outside this directory uses it.
 - State the kill criterion in the docstring before running anything, and let the program
-  print which side of it the number landed on.
+  print which side of it the number landed on. **Leave it there when it fails.**
+  `whisper_model_choice.py` still prints "no configuration met both bars" on recorded
+  audio, next to the evidence that argues for one anyway. Moving a bar once the numbers
+  are in is how D15 went wrong.
+- **If every configuration fails in the same place, suspect the scorer.** Nine
+  configurations missed an identical list of phrases on recorded audio; the fault was a
+  normaliser that never expanded contractions, not any model. Synthetic audio had hidden
+  it, because the TTS and the STT shared a writing convention that a human speaker does
+  not.
 - A file here can be deleted once nobody would re-run it. The notebook entry is the
   record; the code is the means of reproducing it.
 
@@ -51,8 +59,8 @@ for the same reason.
 |---|---|---|
 | `langgraph_overhead.py` | What does LangGraph cost per turn, and can it hide a model call? | +0.80 ms/turn, router chokepoint intact — D13 confirmed |
 | `tracing_under_fanout.py` | Does the tracer attribute parents correctly when branches run at once? | No: 1 of 4. Per-branch tracer views fix it — D20 |
-| `whisper_model_choice.py` | Which faster-whisper checkpoint can V1 afford to listen with? | `medium.en` on MPS: 427 ms p50, 0.989 turn-weighted exact — D21 |
-| `record_utterances.py` | Gathers real spoken takes of the same phrases, so D21 can be settled on a voice rather than on Kokoro | Run it, then `whisper_model_choice.py --audio recorded` |
+| `whisper_model_choice.py` | Which faster-whisper checkpoint can V1 afford to listen with? | On recorded speech, `small.en` on MPS: 175 ms p50, slot agreement 0.866 — **D23**, replacing D21's `medium.en` |
+| `record_utterances.py` | Gathers real spoken takes of the same phrases, so the checkpoint is chosen on a voice rather than on Kokoro | Done 2026-11-20, 43 takes. It overturned D21 |
 
 ```bash
 uv run --extra experiments python experiments/langgraph_overhead.py

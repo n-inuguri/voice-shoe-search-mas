@@ -57,7 +57,7 @@ class StubWhisperModel:
 def make_stt(tracer: Tracer | None = None, text: str = " in leather") -> tuple:
     stt = WhisperSTT(Config(), tracer=tracer)
     stub = StubWhisperModel(text)
-    stt.__dict__["model"] = stub  # pre-empt the real 1.5 GB loader
+    stt.__dict__["model"] = stub  # pre-empt the real checkpoint loader
     return stt, stub
 
 
@@ -128,7 +128,11 @@ def test_transcription_emits_a_model_span() -> None:
 
     span = next(s for s in tracer.spans if s.name == "stt.transcribe")
     assert span.kind is SpanKind.MODEL
-    assert span.attributes["gen_ai.request.model"] == "medium.en"
+    # Against the configured checkpoint, not a literal: which checkpoint wins
+    # is a decision that has already changed once (D21 -> D23), and a test that
+    # pins the name would fail on the change without saying anything about the
+    # span, which is what this is actually guarding.
+    assert span.attributes["gen_ai.request.model"] == Config().speech.stt_model
     assert span.attributes["stt.audio_s"] == pytest.approx(2.0)
 
 

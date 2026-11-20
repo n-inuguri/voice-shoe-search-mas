@@ -97,30 +97,39 @@ class RetrievalConfig:
 class SpeechConfig:
     """Speech in and speech out. Every default here was measured, not guessed.
 
-    The STT settings are D21, from ``experiments/whisper_model_choice.py`` over
-    the scripted shopper's own 43 utterances. The two that look like they could
-    be anything are the two that matter most:
+    The STT settings are D23, from ``experiments/whisper_model_choice.py`` over
+    43 utterances **recorded by a real speaker**. They were D21's ``medium.en``
+    until recorded audio replaced it; see the decision log for why the
+    synthetic measurement preferred the larger checkpoint. The two that look
+    like they could be anything are the two that matter most:
 
     ``device``
         ``"mps"``, not ``"cpu"`` and not ``"auto"``. CTranslate2's Metal
         backend is experimental, undocumented in the faster-whisper README,
-        and **never** selected by ``"auto"`` -- but it is 5.9x faster here
-        (2,521 ms to 427 ms on ``medium.en``). On CPU no configuration met the
-        latency bar at an accuracy worth having.
+        and **never** selected by ``"auto"`` -- but it is several times faster
+        here. On CPU no configuration met the latency bar at an accuracy worth
+        having.
     ``vad_filter``
         ``True``, and not negotiable. Every checkpoint invents text on silence
         -- "You", "Thank you." -- and push-to-talk hands it near-silence
         whenever the key is released a moment early. VAD suppressed all of it
-        in 8 of 8 probes.
+        in every probe, synthetic and recorded alike.
 
-    ``beam_size`` is 1 because 5 bought identical accuracy for +80 ms: with a
-    median utterance of five words there is almost nothing for a beam search to
-    be uncertain about.
+    ``beam_size`` is 1 because 5 bought nothing a real voice could tell apart,
+    for +70 ms: with a median utterance of five words there is almost nothing
+    for a beam search to be uncertain about.
     """
 
     #: Whisper checkpoint. English-only: same size as the multilingual one,
     #: better English WER, and no language-detection pass.
-    stt_model: str = "medium.en"
+    #:
+    #: ``small.en``, not ``medium.en``: on recorded speech they are level on
+    #: accuracy (0.816 against 0.821 turn-weighted exact, inside noise) while
+    #: this one is 2.5x faster, and it fails *visibly* rather than
+    #: confidently -- ``medium.en`` turned "knee high for women" into "knee
+    #: high for men", which searches the wrong half of the catalogue without
+    #: anyone noticing.
+    stt_model: str = "small.en"
     stt_device: str = "mps"
     stt_compute_type: str = "float16"
     stt_beam_size: int = 1

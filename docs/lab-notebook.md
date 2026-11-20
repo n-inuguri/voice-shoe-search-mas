@@ -12,6 +12,60 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: real audio overturns D21, and a third of the "errors" were the scorer
+- Question: does the synthetic ranking of STT checkpoints survive a real voice (D21)?
+- Setup: 43 takes recorded by one speaker (`experiments/record_utterances.py`), 1.87-6.44 s,
+  median 3.49 s, covering 179 of 179 spoken turns. Re-scored with
+  `whisper_model_choice.py --audio recorded`, nine configurations, then MPS-only after the
+  scorer fix. Catalogue `data/catalogue.sqlite`, seed 17.
+- Result:
+  - **The first run said every configuration had collapsed**: turn-weighted exact fell from
+    0.989 (synthetic) to 0.570-0.631, WER from 0.015 to ~0.30. It had not. **`normalise()`
+    never expanded contractions.** The reference says "I'm looking for heels for women";
+    Whisper writes "I am looking for heels for women", a flawless transcription scored as
+    two word errors. 21 of 43 phrase types contain an apostrophe, **60 of 179 turns (33.5%)**.
+  - **Synthetic speech hid it perfectly, because the TTS and the STT shared a convention.**
+    Kokoro *says* "I'm" as a contraction and Whisper writes it back as "I'm", so reference
+    and hypothesis agreed and the omission cost nothing. Only a human speaker separates them.
+  - The tell was in the output all along: **all nine configurations missed exactly the same
+    phrases.** When every model fails identically, the fault is in the scorer.
+  - After expanding contractions on both sides (Whisper's own `EnglishTextNormalizer`
+    convention), recorded audio, MPS:
+
+    | config | p50 | p95 | exact | /turn | slots | WER | cat |
+    |---|---|---|---|---|---|---|---|
+    | `small.en/float16/beam1` | **174.6 ms** | **187.2 ms** | 0.721 | 0.816 | **0.866** | **0.085** | **0** |
+    | `medium.en/float16/beam1` | 434.9 ms | 468.0 ms | 0.674 | 0.821 | 0.855 | 0.094 | 1 |
+    | `medium.en/float16/beam5` | 505.4 ms | 553.1 ms | 0.698 | 0.827 | 0.855 | 0.090 | 1 |
+  - **`medium.en`'s advantage was an artifact of clean audio.** On synthetic speech it beat
+    `small.en` 0.989 to 0.955; on a real voice the gap is 0.821 to 0.816, inside noise, while
+    `small.en` is **2.5x faster**, has lower WER, and one third of the memory (0.5 GB against
+    1.5 GB) on a 24 GB machine that must also hold CLIP, Kokoro and an LLM.
+  - **The failure modes differ in kind, and that matters more than the rates.** On the same
+    clip, `medium.en` hears "knee high for women" as "knee high for **men**" — slots
+    `{sub_category: Knee High, gender: Women}` become `{sub_category: Knee High, gender: Men}`,
+    a confident, well-formed, wrong query over the wrong half of the catalogue. `small.en`
+    hears "knee hyperman" and extracts **nothing**, so the turn visibly fails and the shopper
+    repeats it. A dropped slot is recoverable in conversation; a flipped one is not detectable.
+  - **Latency replicated exactly.** `medium.en` 434.9 ms p50 against 427 ms on synthetic; the
+    fixed 30 s encoder window is flat again (151/174/176/177 ms for `small.en` at 1/3/10/25 s).
+    Only the accuracy half of D21 moved, which is what the synthetic caveat predicted.
+  - **VAD still suppresses every hallucination**, 4 of 4 MPS configurations, both digital
+    silence and a real room-noise floor.
+  - Added a **slot-agreement metric** using V0's own `extract_slots`, not a copy: the share of
+    turns where the transcript yields the same slots as the shopper's words. Exact match was
+    always a proxy; nothing downstream compares strings to the script.
+  - **The agreed D21 bar (exact >= 0.95) is not met by anything** — best is 0.827. The spike
+    still prints that failure rather than quietly moving the bar, as D15's did.
+- What it means / next step: D21 is superseded by **D23** (`small.en`), and the exact-match
+  bar is recorded as a miss rather than retuned. The residual looks mostly recoverable in the
+  *slot matcher*, not by a bigger model: "in suede" -> "in swed" (9 turns, the single largest
+  error), "pated leather" -> Patent Leather, "fox leather" -> Faux Leather and the known
+  "first walker" -> Firstwalker are all near-misses against a known, closed vocabulary that
+  V0 currently matches as exact strings. Worth measuring fuzzy slot matching before concluding
+  anything about STT quality in the pilot. Caveat on everything above: **one speaker, one room,
+  one microphone.** Not a claim about speakers in general.
+
 ## 2026-11-19: the recorder, and a silence check that was present but inert
 - Question: build the script that gathers real spoken takes, so D21 can stop resting on
   Kokoro's synthetic speech.
