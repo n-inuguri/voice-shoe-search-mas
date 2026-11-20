@@ -16,6 +16,10 @@ dependencies = [
     "tqdm>=4.67",
     "opentelemetry-api>=1.45.2",
     "opentelemetry-sdk>=1.45.2",
+    # D13, confirmed by the M2 spike: 1.2.23, MIT, 32 MB over 34 permissive
+    # packages, +0.80 ms per turn. V1 to V4 are graphs; everything else
+    # (V0, the router, retrieval, tracing, the harness) stays framework-free.
+    "langgraph>=1.2.23",
 ]
 
 [project.optional-dependencies]
@@ -23,9 +27,6 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "ruff>=0.8",
-]
-experiments = [
-    "langgraph>=1.2.23",
 ]
 api = [
     "fastapi>=0.118",

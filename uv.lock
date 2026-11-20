@@ -1465,6 +1465,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "faiss-cpu", marker = "sys_platform == 'darwin'" },
+    { name = "langgraph", marker = "sys_platform == 'darwin'" },
     { name = "numpy", marker = "sys_platform == 'darwin'" },
     { name = "open-clip-torch", marker = "sys_platform == 'darwin'" },
     { name = "opentelemetry-api", marker = "sys_platform == 'darwin'" },
@@ -1485,9 +1486,6 @@ dev = [
     { name = "pytest-asyncio", marker = "sys_platform == 'darwin'" },
     { name = "ruff", marker = "sys_platform == 'darwin'" },
 ]
-experiments = [
-    { name = "langgraph", marker = "sys_platform == 'darwin'" },
-]
 speech = [
     { name = "faster-whisper", marker = "sys_platform == 'darwin'" },
     { name = "kokoro", marker = "sys_platform == 'darwin'" },
@@ -1501,7 +1499,7 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.118" },
     { name = "faster-whisper", marker = "extra == 'speech'", specifier = ">=1.2.1" },
     { name = "kokoro", marker = "extra == 'speech'", specifier = ">=0.9.4" },
-    { name = "langgraph", marker = "extra == 'experiments'", specifier = ">=1.2.23" },
+    { name = "langgraph", specifier = ">=1.2.23" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "open-clip-torch", specifier = ">=2.30" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },
@@ -1517,7 +1515,7 @@ requires-dist = [
     { name = "tqdm", specifier = ">=4.67" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.38" },
 ]
-provides-extras = ["dev", "experiments", "api", "speech"]
+provides-extras = ["dev", "api", "speech"]
 
 [[package]]
 name = "smart-open"

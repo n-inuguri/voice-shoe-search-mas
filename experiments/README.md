@@ -73,8 +73,8 @@ for the same reason.
 | `record_utterances.py` | Gathers real spoken takes of the same phrases, so the checkpoint is chosen on a voice rather than on Kokoro | Done 2026-11-20, 43 takes. It overturned D21 |
 
 ```bash
-uv run --extra experiments python experiments/langgraph_overhead.py
-uv run --extra experiments python experiments/tracing_under_fanout.py
+uv run python experiments/langgraph_overhead.py
+uv run python experiments/tracing_under_fanout.py
 uv run --extra speech python experiments/whisper_model_choice.py
 uv run --extra speech python experiments/record_utterances.py
 uv run --extra speech python experiments/whisper_model_choice.py --audio recorded

@@ -12,6 +12,44 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-20: a spoken turn works end to end, and the real model exposed two fakes
+- Question: can a shopper speak to this system and get shoes back — with every part real?
+- Setup: `src/shoesearch/api/` (FastAPI, SSE) and `web/` (AudioWorklet capture, results
+  grid); `OllamaBackend` behind the existing `ModelRouter`; `qwen3:8b`; STT `medium.en`
+  (D24), TTS Kokoro. Driven through the HTTP API with three of the 43 recorded takes,
+  replayed as a single session. Seed 17.
+- Result:
+  - **It works.** "I'm looking for heels for women" -> "in leather" -> "with a zipper",
+    each turn transcribed, searched and spoken, with context carried forward:
+    `Heels` -> `Heels/Leather` -> `Heels/Leather/Zipper` in the grid.
+  - **Model choice is about behaviour, not latency** (D26). Both candidates fit the
+    budget — per turn, `qwen3:8b` 480 + 639 ms, `qwen2.5:3b` 353 + 255 ms. But asked to
+    refine with "something with a zipper", the 3b model called `search_similar` on the
+    first result, **dropping the zipper**, then said it had found "only two shoes" when
+    given ten. The 8b model carried the context and added the constraint.
+  - **The fake LLM had been hiding a real defect in V1.** The reply prompt was handed
+    raw item ids — `"8051306-72, 8013753-3"` — so the model could not see what it had
+    found. With a real model it told the shopper *"no specific leather shoes were
+    listed"* while the grid beside it showed three leather shoes. `FakeLLM` ignores its
+    prompt, so the bug was structurally invisible for as long as V1 was fake. Now
+    summarised by brand, material and sub-category.
+  - The same prompt also invited third-person narration: replies came back as "The
+    shopper found 10 shoes". Fixed; replies now address the shopper directly.
+  - **Warm-up, measured at startup:** encoder 9,958 ms, STT 2,910 ms, LLM 2,951 ms, and
+    **Kokoro 84,999 ms** — 85 s, far the largest, and all of it outside every turn. Worth
+    watching: it is the single thing that makes the server slow to start.
+  - Five of 686 brands reached the grid percent-encoded (`L.A.M.B%2E`), because brand is
+    read from the image path and the dataset encodes directory names. Fixed at ingest.
+  - 11 API tests run with `Live` injected, so the suite still needs no weights, no audio
+    device and no Ollama. 246 tests, 2.1 s.
+- What it means / next step: the M1 caveat — "V1 runs a literal fake LLM, so no
+  V0-versus-V1 number means anything" — is now **half** retired. V1 thinks for real; the
+  shopper is still scripted, so the comparison still waits on the LLM shopper. Residual
+  worth watching before the pilot: with five of ten results summarised, the model still
+  generalises to "all" ("all with a zipper"), which is a false-claim vector the harness
+  should count rather than the prompt paper over. Next: V1 onto LangGraph (D13), then
+  the LLM shopper.
+
 ## 2026-11-20: V0 read the same words as two slots, and its false claims went to zero
 - Question: "with a lace up" filled `closure: Lace up` **and** `material: Lace` from the
   same two words. How often do slot tables collide, and can it be arbitrated without

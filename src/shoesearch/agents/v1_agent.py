@@ -20,7 +20,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from shoesearch.agents.interface import (
     Done,
@@ -108,8 +108,35 @@ def _json_candidates(text: str) -> list[str]:
     return sorted(spans, key=len, reverse=True)
 
 
+class TurnState(TypedDict, total=False):
+    """What flows between the graph's nodes.
+
+    The session itself rides along rather than being closed over, so a node
+    is a function of its input: that is what makes the fan-out variants
+    (V2 to V4) able to run nodes concurrently without sharing mutable state
+    by accident.
+    """
+
+    session: SessionState
+    utterance: str
+    call: ToolCall
+    result: Any
+    reply: str
+
+
 class V1Agent:
-    """Single agent: one tool-choice call, one reply call, per turn."""
+    """Single agent: one tool-choice call, one reply call, per turn.
+
+    Orchestrated with LangGraph (D13), confirmed by the M2 spike at +0.80 ms
+    per turn -- 0.010% of the budget. For a linear turn the graph buys
+    nothing on its own; it is here so V1 is built the same way as the
+    multi-agent variants it is the baseline for, and so the comparison
+    between them measures the architecture rather than the plumbing.
+
+    The router stays the chokepoint. Nodes call it directly, which is what
+    the spike checked: no model call is hidden inside the framework, so call
+    and token counts remain attributable.
+    """
 
     name = "V1"
 
@@ -125,47 +152,81 @@ class V1Agent:
         self.top_k = top_k
         self.max_turns = max_turns
         self.fallbacks = 0
+        self._graph: Any | None = None
 
-    async def respond(self, session: SessionState, utterance: Utterance) -> AsyncIterator[Event]:
-        session.record_turn(utterance)
+    @property
+    def graph(self) -> Any:
+        """Compiled once per agent: compilation is ~1 ms and not per turn."""
+        if self._graph is None:
+            from langgraph.graph import END, START, StateGraph
 
+            builder = StateGraph(TurnState)
+            builder.add_node("choose_tool", self._choose_tool)
+            builder.add_node("run_tool", self._run_tool_node)
+            builder.add_node("compose_reply", self._compose_reply)
+            builder.add_edge(START, "choose_tool")
+            builder.add_edge("choose_tool", "run_tool")
+            builder.add_edge("run_tool", "compose_reply")
+            builder.add_edge("compose_reply", END)
+            self._graph = builder.compile()
+        return self._graph
+
+    def _choose_tool(self, state: TurnState) -> TurnState:
+        session = state["session"]
         decision = self.router.complete(
             TOOL_PROMPT.format(
                 history=self._history(session),
                 shown=", ".join(session.shown[-self.top_k :]) or "none",
-                utterance=utterance.text,
+                utterance=state["utterance"],
             ),
             purpose="v1_tool_choice",
         )
-
         call = parse_tool_call(decision.text)
         if call is None:
             self.fallbacks += 1
-            call = ToolCall("search_text", {"query": utterance.text}, malformed=True)
+            call = ToolCall("search_text", {"query": state["utterance"]}, malformed=True)
+        return {"call": call}
 
+    def _run_tool_node(self, state: TurnState) -> TurnState:
+        session = state["session"]
         try:
-            result = self._run_tool(call, session)
+            result = self._run_tool(state["call"], session)
         except (KeyError, ValueError):
             # A hallucinated item id is a tool-call error, not a crash. It is
             # one of the failure modes V1 is in the study to exhibit.
             self.fallbacks += 1
-            result = self.tools.search_text(utterance.text, top_k=self.top_k)
-
+            result = self.tools.search_text(state["utterance"], top_k=self.top_k)
         session.record_results(result.hits)
+        return {"result": result}
 
+    def _compose_reply(self, state: TurnState) -> TurnState:
+        result = state["result"]
         reply = self.router.complete(
             REPLY_PROMPT.format(
-                utterance=utterance.text,
+                utterance=state["utterance"],
                 count=len(result),
                 summary=self._summarise(result.hits),
             ),
             purpose="v1_reply",
         )
+        return {"reply": reply.text.strip()}
+
+    async def respond(self, session: SessionState, utterance: Utterance) -> AsyncIterator[Event]:
+        session.record_turn(utterance)
+
+        # ``ainvoke`` with synchronous nodes: LangGraph runs them in a thread,
+        # which keeps the blocking model call off the event loop. Safe here
+        # because the graph is linear -- the tracer's single parent stack
+        # cannot survive genuine fan-out, which is D20 and lands before V2.
+        final: TurnState = await self.graph.ainvoke(
+            {"session": session, "utterance": utterance.text}
+        )
+        result = final["result"]
 
         # V1 speaks and shows together at the end: it has nothing to say until
         # the reasoning is done. V2 exists to break exactly this coupling.
-        yield Speak(reply.text.strip() or "Here is what I found.")
-        yield ShowResults(hits=result.hits, strategy=f"v1_{call.tool}")
+        yield Speak(final.get("reply") or "Here is what I found.")
+        yield ShowResults(hits=result.hits, strategy=f"v1_{final['call'].tool}")
 
         if session.turn_number >= self.max_turns:
             yield Done(DoneReason.TURN_LIMIT)
