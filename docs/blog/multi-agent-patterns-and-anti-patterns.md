@@ -280,14 +280,20 @@ byte-identical, the spread across them is zero, and every confidence interval co
 point. I nearly shipped intervals of width zero and called it precision.
 
 There is a fifth, and it is the one that worries me most, because it is not mine. The
-baseline has a real defect: told "I'm looking for leather, **not** deerskin", it extracts
-*deerskin* as something you want. There is no notion of polarity in it. On the LLM shopper's
-transcripts, **24.6% of all turns** hand the pipeline a negated attribute it then searches
-for. Every source above assumes you are comparing against a competent baseline. A broken
-baseline makes every agent you build look good, and the failure is silent — the run
+baseline had a real defect, and I only found it because the simulated shopper started
+talking like a person. Told "I'm looking for men's shoes, **not** women's", the pipeline
+extracted *women's* — the precise opposite of the request. It had no notion of polarity at
+all, and because its slots hold one value each, the rejected word did not add noise, it
+**overwrote** the request.
+
+That was **14.6% of turns**, and in two thirds of those a rejected value had replaced a
+wanted one. Every source above assumes you are comparing against a competent baseline. A
+broken baseline makes every agent you build look good, and the failure is silent: the run
 completes, the numbers are plausible, and the conclusion is wrong in the direction you were
-hoping for. This happened to me once already on this project: an earlier baseline bug, once
-fixed, improved its score by **5.8×**. Everything I had measured against it was worthless.
+hoping for. Fixing it moved the baseline up and cut the agent's measured advantage by about
+a fifth — so a fifth of my headline number was never about the agent at all. This has
+happened to me once before on this project: an earlier baseline bug, once fixed, improved its
+score by **5.8×**, and everything measured against it until then was worthless.
 
 None of these are exotic. Three of the four are in the measurement code, not the system, and
 all four were found by running something and reading the output rather than by thinking
@@ -337,8 +343,14 @@ the number I took first, before writing a line of multi-agent code.
 On my task — voice-driven search over 50,066 shoes, a simulated shopper from a different
 model family pursuing a hidden target, 120 sessions over 20 held-back targets at three seeds
 each — the single agent finds an acceptable shoe in the top five in **96.7%** of sessions
-against the conventional pipeline's **80.0%**, winning 10 paired comparisons and losing none.
-It costs **2,662 ms against 24.5 ms** to first result, about 109×.
+against the conventional pipeline's **83.3%**, winning 8 paired comparisons and losing none.
+It costs **2,662 ms against 35.5 ms** to first result, about 75×.
+
+Those pipeline numbers are the second set I measured. The first said 80.0%, and 10 paired
+losses, until I found that the pipeline had no concept of a negative — told "men's shoes, not
+women's" it searched for women's. Fixing that moved the baseline up and shrank the agent's
+apparent advantage by about a fifth. Which is the previous section's point arriving in
+practice: roughly a fifth of my headline result was the baseline being broken.
 
 Both of those are far above 45%. Read through Google's decision rule, my own result is a
 prediction: **adding agents should buy me very little.** That is an uncomfortable thing to

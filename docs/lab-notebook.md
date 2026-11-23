@@ -12,6 +12,39 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: pilot re-run on a baseline that understands negation
+- Question: how much of V1's measured advantage was V0 being broken?
+- Setup: identical to the 2026-11-20 re-run — 120 sessions, 20 dev targets, 3 seeds, LLM
+  shopper, V1 on `qwen3:8b` — with D31 the only change. 855 turns. Commit `451b8d9`.
+  `eval/runs/pilot-dev-negation-fixed.json`.
+- Result:
+  - **V0 improved and the gap narrowed, in the predicted direction and by a predicted
+    amount.** satisfied@5: V0 **0.800 -> 0.833**, V1 unchanged at 0.967, so the gap fell
+    from +0.167 to **+0.133** and the paired count from **10-0 to 8-0**. At k=1 the gap
+    fell +0.317 -> +0.267 (paired 22-3 -> 19-3); at k=10, +0.100 -> +0.083 (6-0 -> 5-0).
+  - **V1 is identical at all three k**, which is the internal check worth naming: the fix
+    was in V0 only, so anything moving in V1 would have meant the comparison was not
+    controlled.
+  - **The conclusion survives.** V0 still does not beat V1 once at k=5 or k=10 over 60
+    paired sessions; a sign test on 8-0 gives p ~ 0.008. What changed is the size of the
+    claim, not its direction.
+  - Marginally, the intervals touch again: V0 0.833 [0.733, 0.917] against V1 0.967
+    [0.917, 1.000]. As before, the paired reading is the one with power, and quoting the
+    marginal intervals alone would call this inconclusive.
+  - Band ordering holds, and hard is still hardest for both (V0 0.762, V1 0.905). The
+    easy/medium inversion also persists, so that cut still does not separate.
+  - Costs: V0 time to first event 35.5 ms (was 24.5), V1 unchanged at ~2.7 s. The 11 ms
+    is not the negation pass, which is linear in words and runs once per turn; V0's whole
+    session wall time moved 182 -> 277 ms, so this is machine noise at a scale 1/75th of
+    V1's and not worth chasing.
+  - Shopper unchanged in character: 267,876 tokens over 855 turns, **0 unparseable
+    replies**, 0 false accepts, 27 of 120 sessions ended on a repeated utterance.
+- What it means / next step: **this is the number to quote.** The earlier 0.800/0.967 was
+  an upper bound taken against a baseline that inverted one turn in seven. Roughly a fifth
+  of the measured V1 advantage at k=5 was V0 being broken rather than V1 being good. The
+  blog post's section 8 figures need replacing before publication. The baseline is now
+  stable enough to build V2 against.
+
 ## 2026-11-23: V0 understands negation, and it was inverting one turn in seven
 - Question: how much does V0's lack of polarity actually cost, and does fixing it hold?
 - Setup: `negated_ranges()` in `src/shoesearch/agents/v0_pipeline.py` (D31). Measured by
