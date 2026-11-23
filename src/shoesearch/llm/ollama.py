@@ -32,18 +32,31 @@ DEFAULT_HOST = "http://localhost:11434"
 
 #: Reasoning blocks, which are the model talking to itself.
 _THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
+#: A block the *prompt* opened, so only its closing tag comes back. Qwen3's
+#: 2507 Thinking checkpoints have no ``/no_think`` branch in their chat
+#: template: it ends every prompt with a literal ``<think>``, and the model
+#: resumes inside it. Reasoning then arrives with no opening tag to find.
+_THINK_CLOSE = re.compile(r"^.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 #: An unterminated block: the model started reasoning and hit the token cap.
 _THINK_OPEN = re.compile(r"<think>.*", re.DOTALL | re.IGNORECASE)
 
 
 def strip_thinking(text: str) -> str:
-    """Remove ``<think>`` blocks, closed or not.
+    """Remove ``<think>`` blocks, however the tags fall.
 
-    The unterminated case is the one that matters. A model cut off mid-thought
-    leaves an opening tag and no closing one, and a parser that only handles
-    the matched pair would hand the whole monologue to the shopper.
+    Three shapes, and only the first is the obvious one. A matched pair is
+    easy. A model cut off mid-thought leaves an opening tag and no closing
+    one, and a parser handling only the pair hands the whole monologue to the
+    shopper. A model whose template opened the block leaves a *closing* tag
+    and no opening one -- which is how a talker candidate came to be measured
+    at 62 s of its own deliberation, scored as six multi-sentence replies and
+    two invented specifics.
+
+    Order is load-bearing: pairs go first, so a lone ``</think>`` afterwards
+    is unambiguously one the prompt opened.
     """
-    return _THINK_OPEN.sub("", _THINK.sub("", text)).strip()
+    text = _THINK_CLOSE.sub("", _THINK.sub("", text))
+    return _THINK_OPEN.sub("", text).strip()
 
 
 class OllamaUnavailable(RuntimeError):

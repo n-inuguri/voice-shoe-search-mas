@@ -12,6 +12,66 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: the shopper that invented no products and moved the goalposts instead
+- Question: `mistral:7b` is Apache-2.0 and 3.7 GB lighter than the vision shopper, and a
+  genuinely different family. Can it be the simulated shopper? (The reversal D32 named.)
+- Setup: `mistral:7b` (4.4 GB, Apache-2.0) behind the unchanged `Shopper` protocol and the
+  unchanged prompts. 4 dev targets, 1 seed, V0, temperature 0.7 with a per-session Ollama
+  seed. Compared against the 60 V0 sessions of `eval/runs/pilot-dev-negation-fixed.json`
+  (`llama3.2-vision:11b`). Commit 4c8c8bc.
+- Result: better on every cheap metric and fatally worse on the one that needs transcripts.
+  - 0 unparseable replies (0.0% fell back to the script), 0/4 sessions ended on a false
+    accept, ~1.0 s per reaction against the vision model's ~3 s, 9,095 tokens over 25 turns.
+  - **Zero invented products.** Every utterance is grounded in attributes — the failure that
+    disqualified `llama3.2:3b` (D32) is entirely absent.
+  - **40% of turns (10/25, 2/4 sessions) asked for a closure the hidden target does not
+    have, against 2.1% (9/434) for `llama3.2-vision:11b`.** A 19x difference. All four
+    sessions converged on asking for a zipper whatever the target was, including one whose
+    target is a *pull-on* boot: "I think I might need something with a zipper instead".
+  - Abandoned 50% (2/4) against the incumbent's 20% (12/60); the same looping, visible as
+    seven of eight turns rephrasing "do you have anything with a zipper".
+- What it means: **a shopper that redefines its own target is worse for this experiment than
+  one that hallucinates a brand, because it fails silently.** An invented product shows up
+  immediately as an abandoned session and a zero; invented *constraints* leave every obvious
+  metric looking healthy while satisfied@k quietly measures the system against a moving
+  goal — marking V0 wrong for returning the shoe it was asked for. This is the fifth
+  measurement fault of M2 and the first that would have survived the dashboard. Rejected
+  (D34), incumbent stays. Worth one attempt before paying 7.8 GB forever: the prompt hands
+  the shopper a list of attributes and never says *do not ask for anything outside it*.
+
+## 2026-11-23: a talker that thought for 71 seconds, and the tag that could not say so
+- Question: which Apache-2.0 model can replace `qwen2.5:3b` as V2's talker (D33)?
+- Setup: `experiments/talker_candidates.py`. Six real utterances from the pilot transcripts
+  against the unchanged `TALKER_PROMPT`, temperature 0. Bars fixed before running: p50
+  <= 500 ms, zero invented specifics, one sentence. Candidates `qwen2.5:3b` (incumbent),
+  `mistral:7b`, `qwen3:4b`. Commit 4c8c8bc.
+- Result:
+
+  | model | p50 | invented | multi-sentence | licence |
+  | --- | --- | --- | --- | --- |
+  | `qwen2.5:3b` | **330 ms** | 0 | 1 | Qwen Research — the problem |
+  | `mistral:7b` | 689 ms | 0 | 2 | Apache-2.0 |
+  | `qwen3:4b` | **71,285 ms** | 0 | 0 | Apache-2.0 |
+
+  - Ollama's `qwen3:4b` tag now serves **Qwen3-4B-Thinking-2507**, whose chat template has
+    **no `/no_think` branch**: it ends every prompt with a literal `<think>`, so the
+    request's `think: false` has nothing to switch off. `qwen3:8b`, the April hybrid the
+    reasoner uses, does honour the flag — so "qwen3" alone says nothing about whether a tag
+    thinks, and `ollama show --template | grep -i think` is the check.
+  - **The first run of this experiment scored `qwen3:4b` at 2 invented specifics and 6
+    multi-sentence replies. Both were my measurement.** The template opened the reasoning
+    block, so the response came back carrying only a *closing* tag, and `strip_thinking`
+    matched neither a `<think>...</think>` pair nor a leading `<think>`. The monologue was
+    scored as the reply. Fixed and tested (`tests/test_llm.py`); with the fix the model is
+    the best-mannered of the three on content.
+- What it means: nothing passed both bars, so D33 stops being free and becomes a choice —
+  licence, memory, or latency. Noted honestly: **the 500 ms bar is in tension with D30**
+  (latency reported, not gated). What V2's premise needs is talker p50 comfortably under the
+  reasoner's ~1.2 s, which `mistral:7b`'s 689 ms meets; but that is a bar reconsidered after
+  seeing the data, so it is recorded rather than rewritten. Untested and most likely to
+  clear both: `qwen3:1.7b` (~1.4 GB, April hybrid). Sixth measurement fault of M2, and the
+  second today found only by reading transcripts rather than aggregates.
+
 ## 2026-11-23: a smaller shopper, and two licences that were never checked
 - Question: can the shopper's 7.8 GB vision model be replaced by a 2 GB text model, freeing
   memory for the system under test?
