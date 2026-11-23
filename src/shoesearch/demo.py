@@ -119,6 +119,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="fashion", help="a key from [embedding.models]")
     parser.add_argument("--trace", action="store_true", help="print the span tree (D10)")
     parser.add_argument(
+        "--agent-backend",
+        default="fake",
+        choices=("fake", "ollama"),
+        help="what V1 thinks with. The default stand-in needs no Ollama and keeps this "
+        "runnable anywhere; 'ollama' is the real model (D26) and is what the UI runs",
+    )
+    parser.add_argument(
         "--otel", action="store_true", help="also export the trace to the OTel console exporter"
     )
     parser.add_argument(
@@ -172,9 +179,20 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.variant in ("all", "v1"):
-        router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
+        if args.agent_backend == "ollama":
+            from shoesearch.llm.ollama import OllamaBackend
+
+            router = ModelRouter(
+                {"agent": OllamaBackend(config.llm.model, host=config.llm.host)},
+                default="agent",
+                tracer=tracer,
+            )
+            label = f"V1: single agent with tools ({config.llm.model})"
+        else:
+            router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
+            label = "V1: single agent with tools (fake LLM; --agent-backend ollama is the real one)"
         agent = V1Agent(tools, router, top_k=config.retrieval.top_k)
-        asyncio.run(run_conversation(agent, tools, "V1: single agent with tools (fake LLM)"))
+        asyncio.run(run_conversation(agent, tools, label))
         print(
             f"\n  router: {router.call_count} model calls,"
             f" {router.total_tokens} tokens, {agent.fallbacks} fallbacks"

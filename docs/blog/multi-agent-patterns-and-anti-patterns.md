@@ -13,8 +13,10 @@ tells you flatly not to do it, one catalogues fourteen ways it breaks, and one r
 disagreement that remains is the useful part.
 
 I also found that the most-quoted numbers from the most recent of them are wrong in
-circulation. That turned out to be the most practical thing in this post, so it gets its
-own section.
+circulation — eight of them, when I checked against the paper. Then I turned the same
+scepticism on my own evaluation harness and found four more faults there, each of which
+would have produced a confident and wrong answer about whether agents help. Those two
+sections turned out to be the most practical thing here, so they get their own headings.
 
 ---
 
@@ -240,7 +242,61 @@ There is no universal optimal N, and anyone who tells you there is has read a su
 
 ---
 
-## 6. What these four actually agree on
+## 6. Your own numbers are not safer than theirs
+
+Checking somebody else's statistics is the easy half. The harder half arrived when I built
+the rig to produce my own, and it is the part of this post I would most like someone to take
+away.
+
+Every source above compares architectures. None of them can tell you whether *your*
+comparison is sound. Mine was not, four times, and each fault would have produced a
+confident, publishable, wrong answer about whether agents help.
+
+**The measurement apparatus was billed to the thing being measured.** My simulated shopper is
+an LLM; it takes about a second to decide what to say next. That second happens inside the
+session but between the turns, so the tracer had no model call or tool call to attribute it
+to and filed it under orchestration overhead. The conventional pipeline — which makes **no
+model call at all** — was reported as spending **8.8 seconds per session on orchestration**,
+against 392 ms of real work. Latency attribution is the entire point of the comparison, and
+it was off by a factor of twenty-two on the baseline.
+
+**Difficulty was anti-correlated with the metric.** I banded target shoes by how crowded their
+neighbourhood was, which is the right difficulty for "find this exact shoe". The metric I
+actually report asks whether *any* matching shoe appeared — and for that, a crowded
+neighbourhood is **easier**, because more shoes match. So the pipeline scored 1.000 on "hard"
+targets and 0.611 on "easy" ones. The hypothesis I most want to test is "does the team help
+more on hard cases", and I had the labels backwards.
+
+**The simulated shopper flattered the baseline.** My first shopper was scripted, and a script
+can only say things the catalogue has words for — "in suede", "with a zipper". That is exactly
+what a keyword-matching pipeline is good at. Swapping in a model from a different family
+produced "something a bit more formal", "a bit of a block heel", "not too chunky" — and the
+measured gap between architectures changed. If your simulated user speaks the baseline's
+language, you have measured the simulator.
+
+**Repeating a run three times is not three runs if decoding is greedy.** The protocol says
+three runs per target. At temperature zero, with the same prompt, those three are
+byte-identical, the spread across them is zero, and every confidence interval collapses to a
+point. I nearly shipped intervals of width zero and called it precision.
+
+There is a fifth, and it is the one that worries me most, because it is not mine. The
+baseline has a real defect: told "I'm looking for leather, **not** deerskin", it extracts
+*deerskin* as something you want. There is no notion of polarity in it. On the LLM shopper's
+transcripts, **24.6% of all turns** hand the pipeline a negated attribute it then searches
+for. Every source above assumes you are comparing against a competent baseline. A broken
+baseline makes every agent you build look good, and the failure is silent — the run
+completes, the numbers are plausible, and the conclusion is wrong in the direction you were
+hoping for. This happened to me once already on this project: an earlier baseline bug, once
+fixed, improved its score by **5.8×**. Everything I had measured against it was worthless.
+
+None of these are exotic. Three of the four are in the measurement code, not the system, and
+all four were found by running something and reading the output rather than by thinking
+harder. If you are about to decide whether multi-agent is worth it, budget as much
+scepticism for your harness as for the architectures.
+
+---
+
+## 7. What these four actually agree on
 
 Strip the rhetoric and the four sources converge on something fairly specific.
 
@@ -271,33 +327,34 @@ shape Cognition's principles permit.
 
 ---
 
-## 7. What I am doing with this
+## 8. The one measurement the literature says to take first
 
-The project this comes from compares five architectures — a conventional NLU pipeline (V0), a
-single agent with tools (V1), and three multi-agent designs — on voice-driven shoe search over
-a 50,066-item catalogue, with a simulated shopper from a different model family pursuing a
-hidden target.
+Google's capability-ceiling result is the most actionable thing in any of these papers:
+coordination's returns diminish once your single agent is already above roughly 45%. You
+cannot know which side of that line you are on without running the single agent. So that is
+the number I took first, before writing a line of multi-agent code.
 
-I have one real number so far, and it is the one the literature says to get first: **the
-single agent against the pipeline.** Over 120 sessions on 20 held-back targets, three seeds
-each:
+On my task — voice-driven search over 50,066 shoes, a simulated shopper from a different
+model family pursuing a hidden target, 120 sessions over 20 held-back targets at three seeds
+each — the single agent finds an acceptable shoe in the top five in **96.7%** of sessions
+against the conventional pipeline's **80.0%**, winning 10 paired comparisons and losing none.
+It costs **2,662 ms against 24.5 ms** to first result, about 109×.
 
-- The agent finds a satisfying shoe in the top 5 in **96.7%** of sessions against the
-  pipeline's **80.0%**. Paired on the same target and seed, the agent wins 10 and loses 0.
-- It costs **24.5 ms versus 2,662 ms** to first result. About 109×.
+Both of those are far above 45%. Read through Google's decision rule, my own result is a
+prediction: **adding agents should buy me very little.** That is an uncomfortable thing to
+write at the start of a project whose entire purpose is building multi-agent variants, and it
+is exactly why it is worth writing down now rather than after.
 
-So for my task the single agent is better and two orders of magnitude slower, and the
-pipeline's baseline sits well above Google's ~45% threshold — which predicts that adding
-agents will not help me much. I will find out, because the whole point is to test it rather
-than cite it.
+I will find out, because the point is to test it rather than cite it. The variants are next,
+and I will report what happens, including if it is nothing.
 
-The multi-agent variants are next. I will report what happens, including if it is nothing.
+---
 
-One last thing I did not expect to learn from this reading. The most valuable half-hour was
-not any of the four papers. It was checking the numbers that everybody repeats about the
-newest one, and finding that eight of them were wrong. If you are about to make an
-architecture decision on the strength of a statistic you read in a summary, go and read the
-paper. It took me twenty minutes and changed what the evidence says.
+One last thing I did not expect to learn. The most valuable half-hour here was not any of the
+four papers. It was checking the numbers everybody repeats about the newest one, and finding
+that eight of them were wrong — then turning the same scepticism on my own harness and
+finding four more. If you are about to make an architecture decision on the strength of a
+statistic, go and read the paper. Then go and read your own evaluation code.
 
 ---
 
