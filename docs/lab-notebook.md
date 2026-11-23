@@ -94,6 +94,18 @@ Entry template:
     "in suede" as "something soft and comfortable", dropping the stated attribute for a
     paraphrase. Harmless to retrieval, since the reasoner builds the query, but it is the
     talker's words that get spoken aloud.
+  - **The swap moves V2's premise, and the premise is still not safe.** Smoke-run through
+    the harness on real models (V2, `--agent-backend ollama`, LLM shopper, 2 sessions,
+    16 turns): under the apparatus pressure D32 measured — the 7.8 GB shopper resident
+    beside the system — the hearing-before-seeing gap goes from **0.8 ms to a median
+    149 ms**. But **7 of 16 turns still speak and show together**, and the talker takes
+    **1,700 ms in-graph against 211 ms alone**: ~220 tokens in 1.7 s is about 8 tokens/s
+    from a 1.7B model, a tenth of its standalone rate. Three models resident
+    (7.8 + 5.2 + 1.4 GB) contend for one GPU, so **the fast half cannot be fast while the
+    slow half is computing**. That is a structural cost of a local fan-out and it belongs in
+    the write-up, but 16 turns is a smoke run, not a measurement. Next: measure the gap
+    properly with the shopper resident and not, which separates GPU contention from
+    apparatus memory pressure.
   - Operational note worth more than it looks: **"qwen3" does not tell you whether a tag
     reasons.** `qwen3:4b` is a Thinking-2507 checkpoint; `qwen3:1.7b` and `qwen3:8b` are
     April hybrids that honour `think: false`. The check is
