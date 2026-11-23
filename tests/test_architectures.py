@@ -25,8 +25,10 @@ from shoesearch.agents.v0_pipeline import (
     Slots,
     V0Pipeline,
     Vocabulary,
+    _words_and_breaks,
     classify,
     extract_slots,
+    slot_key,
     wants_reset,
 )
 from shoesearch.agents.v1_agent import V1Agent, parse_tool_call
@@ -424,3 +426,80 @@ def test_router_rejects_an_unknown_default() -> None:
 def test_router_needs_a_backend() -> None:
     with pytest.raises(ValueError, match="at least one backend"):
         ModelRouter({})
+
+
+# --- negation (D31): what was ruled out is not what was asked for ----------
+
+
+def test_a_negated_value_is_not_treated_as_a_request() -> None:
+    """The defect the LLM shopper surfaced, on 24.6% of pilot turns.
+
+    Material is single-valued, so the rejected word did not merely add noise:
+    it *overwrote* the wanted one and the shopper got exactly what they ruled
+    out, with no error anywhere.
+    """
+    slots = extract_slots("I'm looking for leather, not suede", VOCAB)
+    assert slots.material == "Leather"
+
+
+def test_a_negation_ends_at_a_clause_boundary() -> None:
+    """Otherwise one 'not' swallows everything the shopper asks for after it."""
+    slots = extract_slots("I want women's sizes, not girls', and leather boots", VOCAB)
+    assert slots.gender == "Women"
+    assert slots.category == "Boots"
+    assert slots.material == "Leather"
+
+
+def test_or_continues_a_negation_rather_than_ending_it() -> None:
+    """'not leather or suede' rejects both; stopping at 'or' would keep suede."""
+    slots = extract_slots("something in synthetic, not leather or suede", VOCAB)
+    assert slots.material == "Synthetic"
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        "I'd prefer something without a buckle",
+        "show me slip-on instead of buckle",
+        "anything rather than buckle",
+        "no buckle please",
+    ],
+)
+def test_every_negation_cue_suppresses_what_follows(utterance: str) -> None:
+    assert extract_slots(utterance, VOCAB).closure != "Buckle"
+
+
+def test_a_plain_request_is_untouched_by_the_negation_pass() -> None:
+    """The fix must not cost anything on sentences with no negation in them."""
+    slots = extract_slots("black leather ankle boots for women with a zipper", VOCAB)
+    assert slots.category == "Boots"
+    assert slots.sub_category == "Ankle"
+    assert slots.gender == "Women"
+    assert slots.material == "Leather"
+    assert slots.closure == "Zipper"
+
+
+def test_a_sentence_break_ends_a_negation() -> None:
+    slots = extract_slots("not mid-calf. Can you show me ankle boots in suede?", VOCAB)
+    assert slots.sub_category == "Ankle"
+    assert slots.material == "Suede"
+
+
+def test_the_scoping_tokeniser_cannot_drift_from_the_matching_one() -> None:
+    """Two views of the same words, kept honest against each other.
+
+    Scoping needs the punctuation that ``slot_key`` throws away, so there are
+    two tokenisers. If their word lists ever disagree, the negated ranges
+    point at the wrong words and suppress the wrong slots.
+    """
+    for text in [
+        "I'm looking for leather, not deerskin!",
+        "women's sizes -- not girls'; mid-calf boots",
+        "no  extra   spaces, surely?",
+        "Slip-On, T-Strap or full-grain leather",
+    ]:
+        assert _words_and_breaks(text)[0] == slot_key(text).split()
+
+
+def test_a_negation_with_nothing_after_it_is_harmless() -> None:
+    assert extract_slots("leather, not", VOCAB).material == "Leather"

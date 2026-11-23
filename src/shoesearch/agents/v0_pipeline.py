@@ -284,6 +284,95 @@ def _spans(words: Sequence[str], table: Mapping[str, str]) -> list[tuple[int, in
     return found
 
 
+#: Words that flip what follows them into something the shopper does **not**
+#: want, until the clause ends.
+NEGATION_CUES = frozenset(["not", "without", "no", "never", "nor", "excluding", "except"])
+
+#: Two-word cues, matched against the word sequence.
+NEGATION_PHRASES = (("instead", "of"), ("rather", "than"), ("other", "than"))
+
+#: Words that end a negation's reach. ``or`` deliberately is **not** one:
+#: "not leather or suede" rejects both, and stopping at "or" would leave suede
+#: looking like a request. ``and`` is, because "not girls' sizes, and I want
+#: the boots to be mid-calf" turns back to what the shopper does want.
+SCOPE_ENDS = frozenset({"and", "but"})
+
+
+def _words_and_breaks(text: str) -> tuple[list[str], set[int]]:
+    """Words exactly as ``slot_key`` produces them, plus where clauses break.
+
+    ``slot_key`` throws punctuation away, which is right for matching and
+    wrong for scoping: a comma is the most common end of a negation. This
+    tokenises identically and keeps the indices where a sentence-level mark
+    fell, so the two views cannot drift apart. There is a test that pins the
+    word lists against each other.
+    """
+    words: list[str] = []
+    breaks: set[int] = set()
+    current: list[str] = []
+    pending = False
+    for char in text.lower():
+        if char.isalnum():
+            if not current and pending:
+                breaks.add(len(words))
+                pending = False
+            current.append(char)
+            continue
+        if current:
+            words.append("".join(current))
+            current = []
+        if char in ",.;:!?":
+            pending = True
+    if current:
+        words.append("".join(current))
+    return words, breaks
+
+
+def negated_ranges(text: str) -> list[tuple[int, int]]:
+    """Half-open word ranges the shopper said they did **not** want.
+
+    V0 had no notion of polarity: it matched vocabulary against word spans and
+    nothing looked at what preceded them. Told "I'm looking for leather, not
+    deerskin" it extracted ``material: Deerskin`` -- and because material is
+    single-valued, the rejected word *overwrote* the wanted one. The shopper
+    then got exactly what they had ruled out, with no error anywhere.
+
+    That is worse than the deliberate V0 weakness beside it. Ignoring feedback
+    it cannot parse is visible: the grid does not change. Inverting feedback is
+    not: the grid changes, plausibly, to the wrong thing. On the LLM shopper's
+    pilot transcripts **24.6% of all turns** put a catalogue value inside a
+    negation, so this was not a corner case.
+
+    The fix is deliberately the smaller one: negated spans are **dropped, not
+    turned into exclusions**. Dropping removes a defect and leaves the positive
+    half of the sentence working -- "leather, not deerskin" still yields
+    leather. Filtering results by what was rejected would be a new capability,
+    and V0 is the baseline the agents are measured against, so it earns
+    features only when a shopper demonstrably needs them.
+    """
+    words, breaks = _words_and_breaks(text)
+    ranges: list[tuple[int, int]] = []
+    position = 0
+    while position < len(words):
+        width = 1 if words[position] in NEGATION_CUES else 0
+        if not width:
+            for phrase in NEGATION_PHRASES:
+                if tuple(words[position : position + len(phrase)]) == phrase:
+                    width = len(phrase)
+                    break
+        if not width:
+            position += 1
+            continue
+        start = position + width
+        end = start
+        while end < len(words) and end not in breaks and words[end] not in SCOPE_ENDS:
+            end += 1
+        if end > start:
+            ranges.append((start, end))
+        position = max(end, position + width)
+    return ranges
+
+
 def extract_slots(text: str, vocabulary: Vocabulary) -> Slots:
     """Longest-match slot filling, with the matched *words* claimed exclusively.
 
@@ -322,10 +411,18 @@ def extract_slots(text: str, vocabulary: Vocabulary) -> Slots:
     # "Sneakers and Athletic Shoes" must beat "Shoes", "Lace up" beat "Lace".
     candidates.sort(key=lambda c: (-(c[2] - c[1]), -len(c[3]), _SLOT_ORDER.index(c[0]), c[4]))
 
+    # What the shopper ruled out is not what the shopper asked for.
+    negated = negated_ranges(text)
+
     slots = Slots()
     claimed: list[tuple[str, int, int, str]] = []
     for slot, start, end, key, value in candidates:
         if getattr(slots, slot) is not None:
+            continue
+        if any(
+            start < rejected_end and rejected_start < end
+            for rejected_start, rejected_end in negated
+        ):
             continue
         if any(
             start < held_end

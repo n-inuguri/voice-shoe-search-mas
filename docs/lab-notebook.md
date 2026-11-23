@@ -12,6 +12,30 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: V0 understands negation, and it was inverting one turn in seven
+- Question: how much does V0's lack of polarity actually cost, and does fixing it hold?
+- Setup: `negated_ranges()` in `src/shoesearch/agents/v0_pipeline.py` (D31). Measured by
+  re-running `extract_slots` over all 843 turns of `eval/runs/pilot-dev-rebanded.json`,
+  with and without the negation pass, so the comparison is on identical utterances.
+- Result:
+  - **123 of 843 turns (14.6%) extract different slots.** In **81 of those 123** a
+    rejected value had been *overwriting* a wanted one -- the slots are single-valued, so
+    a negated word does not add noise, it replaces the request.
+  - The worst case is unambiguous: **"I'm looking for men's shoes, not women's" extracted
+    `gender: Women`.** Twice in the pilot, from different sessions.
+  - Others: "a lace-up closure, not elastic gore" gave `material: Lace` + `closure:
+    Elastic Gore`, now `closure: Lace up`. "basketball shoes, not oxfords" gave
+    `sub_category: Oxfords`, now nothing in that slot.
+  - Scope ends at a clause break, `and` or `but`, but **not** at `or`: "not leather or
+    suede" must reject both. A sentence mark ends it too.
+  - Plain positive utterances are unchanged, pinned by a test.
+- What it means / next step: **the pilot's V0 numbers are now stale.** The baseline moved
+  on 14.6% of turns in the direction that should make V0 better, so the measured V1
+  advantage (satisfied@5 0.967 against 0.800) is an upper bound and the real gap is
+  probably smaller. Re-run before any of it is quoted. This is the same shape as the M1
+  baseline bug whose fix moved V0 by 5.8x, and the reason to care is the same: a crippled
+  baseline flatters every architecture measured against it.
+
 ## 2026-11-20: pilot re-run on the re-banded split — H4's shape depends on k
 - Question: with difficulty measured in the metric's own terms (D29), does V1's
   advantage hold, and does it widen on hard targets as H4 predicts?
