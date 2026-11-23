@@ -12,6 +12,44 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: a smaller shopper, and two licences that were never checked
+- Question: can the shopper's 7.8 GB vision model be replaced by a 2 GB text model, freeing
+  memory for the system under test?
+- Setup: `llama3.2:3b` pulled (2.0 GB) and swapped in behind the unchanged `Shopper`
+  protocol and the unchanged prompts. 2 dev targets, 1 seed, V0.
+  `eval/runs/shopper-swap.json`.
+- Result:
+  - **Rejected on behaviour (D32).** satisfied@5 fell to **0.000** with **100% abandoned**.
+    Qualitatively worse than the number: it ignored the target's attributes and shopped for
+    real-world products instead -- *"I'm looking for the Adidas Stan Smith sneakers"*,
+    *"those new Air Max sneakers that I've been seeing everywhere"* -- against a prompt that
+    explicitly forbids brands, then gave up after 2 turns and 1 turn respectively. The
+    target wanted men's leather lace-up sneakers; the shopper never said leather or lace-up.
+  - The motive was sound and is still measured: with the 11b resident, V2's gap between
+    hearing and seeing collapses from a median 358 ms to 0.8 ms. The apparatus is
+    physically crowding the system under test. But a shopper that shops for a shoe the
+    catalogue does not contain measures nothing at all.
+  - **Third instance of the same lesson**: a smaller model is not a cheaper version of a
+    larger one. `qwen2.5:3b` for V1's reasoner (D26), the STT checkpoint ranking (D24), and
+    now this. Worth treating as a prior rather than rediscovering it a fourth time.
+  - **Two licences had never been checked, which is a process failure rather than a
+    finding.** `docs/licenses.md` still said "To verify" for `qwen3:8b` and had no entry at
+    all for the shopper or the talker, while all three have been in use for days and D26
+    and D28 were marked Agreed on top of them. Now recorded: `qwen3:8b` is **Apache-2.0**
+    (all six Qwen3 dense sizes are); `llama3.2-vision:11b` is the **Llama 3.2 Community
+    License**, source-available with an acceptable-use policy and distribution duties that
+    do not attach to us because we redistribute nothing.
+  - **And one is a real problem: `qwen2.5:3b`, V2's talker, is under the Qwen Research
+    License — not open source, research and evaluation only.** Qwen's own blog names 3B and
+    72B as the two exceptions to Qwen2.5's Apache-2.0. Nothing is breached today, since this
+    is research, but hard constraint 1 says open-source by default and the repo is public.
+    It costs nothing to fix: every Qwen3 size is Apache-2.0 and the reasoner is already
+    `qwen3:8b`. D33.
+- What it means / next step: the memory problem is unsolved and gets worse at V3, which
+  fans out to five agents. `mistral:7b` is the better candidate -- Apache-2.0, ~4.1 GB,
+  genuinely a different family -- and needs a download plus a behavioural check against the
+  same prompt. The talker licence swap (D33) needs the same.
+
 ## 2026-11-23: the talker was never slow -- the graph import and the apparatus were
 - Question: why does a 3b talker take two seconds inside V2 when it should take a few
   hundred milliseconds?

@@ -174,6 +174,14 @@ class LLMConfig:
     model: str = "qwen3:8b"
     host: str = "http://localhost:11434"
     #: D8: the simulated shopper must not be the system's own model.
+    #:
+    #: Still the 11b despite using none of its vision weights, which cost
+    #: 5.8 GB that the system under test needs. `llama3.2:3b` was tried as the
+    #: text-only replacement and **rejected on behaviour** (D32): it ignored
+    #: the target's attributes and invented real-world products -- "the Adidas
+    #: Stan Smith sneakers", "those new Air Max sneakers" -- then abandoned
+    #: every session within two turns. A simulated shopper that shops for a
+    #: shoe the catalogue does not contain measures nothing.
     shopper_model: str = "llama3.2-vision:11b"
     #: V2's fast half. Small on purpose: it restates the request and never
     #: describes results, so it needs fluency rather than reasoning. The same
