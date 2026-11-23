@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -222,6 +222,36 @@ class Tracer:
         flagged = {s.span_id for s in self.spans if s.attributes.get(APPARATUS_ATTRIBUTE)}
         return [s for s in self.spans if s.span_id in flagged and s.parent_id not in flagged]
 
+    @staticmethod
+    def covered_time(spans: Iterable[Span]) -> float:
+        """Wall-clock seconds during which **at least one** of these was open.
+
+        Summing durations is only right when nothing overlaps. Under fan-out
+        it double-counts: V2's first smoke run reported 37,466 ms of model time
+        against 24,237 ms of wall time, and the overhead subtraction went
+        negative and clamped to zero -- so the framework-overhead number D13
+        rests on read 0.0 ms for exactly the variants it was added to measure.
+
+        Merging the intervals gives the quantity the subtraction actually
+        wants: how much of the turn had a model or tool call in flight. The
+        *sum* is still worth reporting separately, as ``model_work_s``, because
+        it is the quantity a hosted API would bill and the ratio between the
+        two is how much concurrency was really achieved.
+        """
+        intervals = sorted((s.start_time, s.end_time) for s in spans if s.end_time is not None)
+        total = 0.0
+        start = end = None
+        for span_start, span_end in intervals:
+            if end is None or span_start > end:
+                if end is not None:
+                    total += end - start
+                start, end = span_start, span_end
+            else:
+                end = max(end, span_end)
+        if end is not None:
+            total += end - start
+        return total
+
     def rollup(self) -> dict:
         """Per-session totals, as the harness and run store record them."""
         turns = self.of_kind(SpanKind.TURN)
@@ -232,13 +262,23 @@ class Tracer:
         # 5.6 s encoder warm-up lands in wall time with no model or tool span
         # to account for it, and is therefore reported as *orchestration
         # overhead* -- the one number the architecture comparison turns on.
-        startup = sum(s.duration_s for s in self.startup_spans())
+        startup = self.covered_time(self.startup_spans())
         # Apparatus comes off for the same reason startup does: it is time the
         # session span contains but the system under test did not spend.
-        apparatus = sum(s.duration_s for s in self.apparatus_spans())
-        wall = sum(s.duration_s for s in self.roots()) - startup - apparatus
-        model_time = sum(s.duration_s for s in model_spans)
-        tool_time = self.total_time(SpanKind.TOOL)
+        apparatus = self.covered_time(self.apparatus_spans())
+        wall = self.covered_time(self.roots()) - startup - apparatus
+        tool_spans = self.of_kind(SpanKind.TOOL)
+        # Elapsed, not summed: see covered_time. Identical for a linear turn,
+        # which is why every pre-V2 number is unaffected.
+        model_time = self.covered_time(model_spans)
+        tool_time = self.covered_time(tool_spans)
+        # Both kinds unioned together, not the two unions added: in a fan-out
+        # one branch's model call can overlap another's tool call, and adding
+        # the two would charge that overlap twice and drive overhead negative
+        # again. Overhead is the turn time with *nothing* in flight.
+        busy = self.covered_time([*model_spans, *tool_spans])
+        model_work = sum(s.duration_s for s in model_spans)
+        tool_work = sum(s.duration_s for s in tool_spans)
         return {
             "trace_id": self.trace_id,
             "spans": len(self.spans),
@@ -248,8 +288,19 @@ class Tracer:
             "wall_time_s": wall,
             "model_time_s": model_time,
             "tool_time_s": tool_time,
-            # What the orchestration itself cost, model and tool time removed.
-            "overhead_s": max(0.0, wall - model_time - tool_time),
+            # Summed rather than elapsed: what the work would cost on a hosted
+            # API, and what a fan-out inflates while wall time stays put.
+            "model_work_s": model_work,
+            "tool_work_s": tool_work,
+            # How much concurrency was actually achieved: 1.0 is fully
+            # serialised, 2.0 is two branches overlapping completely. Ollama
+            # answers one request at a time, so this reads ~1.0 locally
+            # however concurrent the code is -- which is the number to put
+            # beside any multi-agent latency claim from this machine.
+            "model_concurrency": (model_work / model_time) if model_time else 0.0,
+            # What the orchestration itself cost: turn time with neither a
+            # model nor a tool call in flight.
+            "overhead_s": max(0.0, wall - busy),
             "model_calls": len(model_spans),
             "model_tokens": sum(
                 int(s.attributes.get("gen_ai.usage.input_tokens", 0))

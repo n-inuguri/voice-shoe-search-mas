@@ -341,6 +341,11 @@ def main(argv: list[str] | None = None) -> int:
         def median(key: str, rows: list[dict] = rollups) -> float:
             return statistics.median(row[key] for row in rows)
 
+        # model time is *elapsed* and model work is *summed*; they differ only
+        # when branches overlap, and their ratio is how much concurrency was
+        # really achieved. Ollama serves one request at a time, so a ratio of
+        # ~1.0 here means the fan-out is notional however concurrent the code.
+        concurrency = median("model_concurrency")
         print(
             f"  {name}: wall {median('wall_time_s') * 1000:.1f} ms"
             f"   model {median('model_time_s') * 1000:.1f} ms"
@@ -348,6 +353,14 @@ def main(argv: list[str] | None = None) -> int:
             f"   overhead {median('overhead_s') * 1000:.1f} ms"
             f"   ({median('spans'):.0f} spans)"
         )
+        if concurrency > 1.05:
+            print(
+                f"       model work {median('model_work_s') * 1000:.1f} ms over"
+                f" {median('model_time_s') * 1000:.1f} ms elapsed"
+                f" -> {concurrency:.2f}x concurrency"
+            )
+        else:
+            print(f"       fully serialised ({concurrency:.2f}x concurrency)")
     if traces:
         trace_path = _ROOT / "eval" / "runs" / f"traces-{args.split}.jsonl"
         trace_path.unlink(missing_ok=True)

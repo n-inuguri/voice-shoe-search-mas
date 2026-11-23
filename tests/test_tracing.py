@@ -497,3 +497,102 @@ def test_the_null_tracer_hands_back_itself_rather_than_a_view() -> None:
     """An untraced run must not start allocating tracers per branch."""
     null = NullTracer()
     assert null.branch() is null
+
+
+# --- time is not a straight line under fan-out -----------------------------
+
+
+def test_overlapping_model_calls_are_not_counted_twice() -> None:
+    """V2's first smoke run reported 37.5 s of model time in a 24.2 s turn.
+
+    Summing durations is only right when nothing overlaps. Two branches each
+    making a 1 s call inside a 1 s turn spent one second of wall clock on
+    model work, not two -- and the overhead subtraction that D13's framework
+    number rests on went negative and clamped to zero, so it read 0.0 ms for
+    exactly the variants it exists to measure.
+    """
+    # turn 0->1; two model calls both spanning 0->1, concurrently.
+    tracer = Tracer(clock=ScriptedClock([0.0, 0.0, 1.0, 0.0, 1.0, 1.0]))
+    with tracer.span("turn", SpanKind.TURN):
+        with tracer.span("llm.a", SpanKind.MODEL):
+            pass
+        with tracer.span("llm.b", SpanKind.MODEL):
+            pass
+
+    rollup = tracer.rollup()
+    assert rollup["model_time_s"] == pytest.approx(1.0), "elapsed, not summed"
+    assert rollup["model_work_s"] == pytest.approx(2.0), "the work is still two seconds"
+    assert rollup["model_concurrency"] == pytest.approx(2.0)
+    assert rollup["overhead_s"] == pytest.approx(0.0)
+
+
+def test_serialised_calls_report_no_concurrency() -> None:
+    """The number to put beside any latency claim from a one-at-a-time backend."""
+    # turn 0->2, two 1 s calls back to back.
+    tracer = Tracer(clock=ScriptedClock([0.0, 0.0, 1.0, 1.0, 2.0, 2.0]))
+    with tracer.span("turn", SpanKind.TURN):
+        with tracer.span("llm.a", SpanKind.MODEL):
+            pass
+        with tracer.span("llm.b", SpanKind.MODEL):
+            pass
+
+    rollup = tracer.rollup()
+    assert rollup["model_time_s"] == pytest.approx(2.0)
+    assert rollup["model_work_s"] == pytest.approx(2.0)
+    assert rollup["model_concurrency"] == pytest.approx(1.0), "nothing overlapped"
+
+
+def test_a_model_call_overlapping_another_branches_tool_call_is_charged_once() -> None:
+    """Why the two kinds are unioned together rather than added.
+
+    Adding covered(model) to covered(tool) would charge the overlap twice and
+    drive overhead negative again, which is the bug one layer along.
+    """
+    # turn 0->2; model 0->2 in one branch, tool 0->2 in another.
+    tracer = Tracer(clock=ScriptedClock([0.0, 0.0, 2.0, 0.0, 2.0, 2.0]))
+    with tracer.span("turn", SpanKind.TURN):
+        with tracer.span("llm.call", SpanKind.MODEL):
+            pass
+        with tracer.span("tool.search", SpanKind.TOOL):
+            pass
+
+    rollup = tracer.rollup()
+    assert rollup["model_time_s"] == pytest.approx(2.0)
+    assert rollup["tool_time_s"] == pytest.approx(2.0)
+    assert rollup["overhead_s"] == pytest.approx(0.0), "not max(0, 2 - 2 - 2) by luck"
+    assert rollup["wall_time_s"] == pytest.approx(2.0)
+
+
+def test_overhead_survives_a_fan_out_that_leaves_real_gaps() -> None:
+    """The case the whole fix is for: overhead must still be measurable."""
+    # turn 0->10. Two concurrent calls 1->4. Nothing in flight for 1+6 = 7 s.
+    tracer = Tracer(clock=ScriptedClock([0.0, 1.0, 4.0, 1.0, 4.0, 10.0]))
+    with tracer.span("turn", SpanKind.TURN):
+        with tracer.span("llm.a", SpanKind.MODEL):
+            pass
+        with tracer.span("llm.b", SpanKind.MODEL):
+            pass
+
+    rollup = tracer.rollup()
+    assert rollup["model_time_s"] == pytest.approx(3.0)
+    assert rollup["model_work_s"] == pytest.approx(6.0)
+    assert rollup["overhead_s"] == pytest.approx(7.0), "10 s turn minus 3 s busy"
+
+
+def test_covered_time_merges_touching_and_nested_intervals() -> None:
+    def span(start: float, end: float | None) -> Span:
+        return Span(
+            name="x",
+            kind=SpanKind.MODEL,
+            span_id="s",
+            trace_id="t",
+            start_time=start,
+            end_time=end,
+        )
+
+    assert Tracer.covered_time([]) == pytest.approx(0.0)
+    assert Tracer.covered_time([span(0, 1), span(1, 2)]) == pytest.approx(2.0), "touching"
+    assert Tracer.covered_time([span(0, 5), span(1, 2)]) == pytest.approx(5.0), "nested"
+    assert Tracer.covered_time([span(0, 1), span(5, 6)]) == pytest.approx(2.0), "disjoint"
+    assert Tracer.covered_time([span(2, 3), span(0, 1)]) == pytest.approx(2.0), "unsorted"
+    assert Tracer.covered_time([span(0, 1), span(2, None)]) == pytest.approx(1.0), "unfinished"

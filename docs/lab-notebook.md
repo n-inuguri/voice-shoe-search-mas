@@ -12,6 +12,34 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: the rollup learns that time is not a straight line
+- Question: what should latency attribution mean when branches run at once?
+- Setup: `Tracer.covered_time()` merges span intervals; `rollup()` reports elapsed and
+  summed separately. Verified on V2 against real models, 2 dev targets, 4 sessions.
+- Result:
+  - **Elapsed and summed are now separate numbers.** `model_time_s` is the wall clock with
+    at least one model call in flight; `model_work_s` is the sum, which is what a hosted
+    API would bill. `overhead_s` subtracts the **union of model and tool spans together**,
+    not the two unions added -- in a fan-out one branch's model call can overlap another's
+    tool call, and adding them charges the overlap twice and drives overhead negative one
+    layer along.
+  - **Identical for every linear turn**, so no pre-V2 number moves. All 29 existing
+    tracing tests passed unchanged, which is the check that matters.
+  - **It immediately overturned a conclusion drawn hours earlier.** V2 measures **1.63x
+    model concurrency**. I had recorded that Ollama serialises the two branches; it does
+    not, because the models differ. That claim was only ever derivable from a number the
+    broken rollup made impossible to see.
+  - V2 against V1 on this smoke: wall 16,994 ms against 27,904 ms, time to first event
+    1,997 ms against 3,031 ms, overhead 109 ms against 808 ms.
+  - A `model_concurrency` ratio now prints beside every variant, so "fully serialised
+    (1.00x)" or "1.63x concurrency" travels with the latency numbers rather than being
+    assumed.
+- What it means / next step: three faults of this family are now fixed -- startup spans,
+  apparatus spans, concurrent spans -- and each was the same mistake in a new execution
+  shape: the rollup assuming elapsed time equals summed time. V3 fans out wider and will
+  be the next shape to test it. The open question V2 leaves is why a 3b talker takes two
+  seconds when it should take a few hundred milliseconds.
+
 ## 2026-11-23: V2 is built, and its premise does not hold on this hardware
 - Question: does splitting the turn into a fast talker and a slow reasoner cut time to
   first response (H3)?
@@ -47,12 +75,19 @@ Entry template:
     variant. Not fixed. Startup spans and apparatus spans were the first two of this
     family; the pattern is that every new execution shape breaks an assumption the rollup
     makes about time being a straight line.
-- What it means / next step: H3 cannot be tested as designed while Ollama serialises. The
-  obvious spike is `OLLAMA_NUM_PARALLEL`, or a second Ollama on another port, so the two
-  branches genuinely overlap -- but 24 GB with three resident models is the binding
-  constraint and may not allow it. Either way the rollup has to learn about concurrent
-  spans before any multi-agent latency number means anything, and that is the thing to fix
-  before V3, which fans out wider.
+- **Correction, same day, after fixing the rollup.** The claim above that Ollama
+  serialises the two branches was wrong, and it was wrong because the broken rollup could
+  not have shown otherwise. With elapsed-versus-summed model time now separated, V2
+  measures **1.63x concurrency** (27,449 ms of model work over 16,868 ms elapsed): the two
+  branches genuinely overlap. Ollama is serving two *different* models at once. So
+  serialisation is not the reason the talker fails to speak early -- the reason is simply
+  that the talker takes about as long as the reasoner, ~2 s, on a 3b model that should be
+  far quicker. Model load per call is the remaining suspect, unmeasured.
+- What it means / next step: the rollup had to be fixed before anything here could be
+  read, which is the lesson rather than an aside -- the first version of this entry drew a
+  confident conclusion from a number that could only ever have been 1.0. Still open: why a
+  3b talker takes two seconds. The rollup fix also has to land before V3, which fans out
+  wider.
 
 ## 2026-11-23: pilot re-run on a baseline that understands negation
 - Question: how much of V1's measured advantage was V0 being broken?
