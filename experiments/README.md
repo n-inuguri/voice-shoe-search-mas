@@ -70,11 +70,13 @@ for the same reason.
 | `tracing_under_fanout.py` | Does the tracer attribute parents correctly when branches run at once? | No: 1 of 4. Per-branch tracer views fix it — D20 |
 | `whisper_model_choice.py` | Which faster-whisper checkpoint can V1 afford to listen with? | Scored on recorded speech **with VAD on, as the system runs**: `medium.en`/beam5, 533 ms p50, slot agreement 0.888 — **D24** (D21 then D23 were both measured with VAD off) |
 | `fuzzy_slot_matching.py` | Can approximate slot matching recover what the recogniser nearly heard? | **No**: +0.022 against a +0.05 bar. Found instead that nine catalogue values were unmatchable, worth 17.3% of turns — **D25** |
+| `langgraph_parallel_emission.py` | Can a fan-out emit from one branch before the other finishes, so V2 can speak while it searches? | **Yes**: `astream` emits per node, not per superstep -- 799 ms early. Also found `StateGraph(dict)` rejects concurrent writes; disjoint `TypedDict` keys are required |
 | `record_utterances.py` | Gathers real spoken takes of the same phrases, so the checkpoint is chosen on a voice rather than on Kokoro | Done 2026-11-20, 43 takes. It overturned D21 |
 
 ```bash
 uv run python experiments/langgraph_overhead.py
 uv run python experiments/tracing_under_fanout.py
+uv run python experiments/langgraph_parallel_emission.py
 uv run --extra speech python experiments/whisper_model_choice.py
 uv run --extra speech python experiments/record_utterances.py
 uv run --extra speech python experiments/whisper_model_choice.py --audio recorded

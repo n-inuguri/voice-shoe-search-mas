@@ -12,6 +12,48 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: V2 is built, and its premise does not hold on this hardware
+- Question: does splitting the turn into a fast talker and a slow reasoner cut time to
+  first response (H3)?
+- Setup: `src/shoesearch/agents/v2_talker_reasoner.py`, a LangGraph fan-out with both
+  nodes edged from START, streamed with `astream(stream_mode="updates")`. Talker
+  `qwen2.5:3b`, reasoner `qwen3:8b`, shopper `llama3.2-vision:11b`. Smoke: 2 dev targets,
+  V1 and V2, 4 sessions, 32 turns. `eval/runs/v2-smoke.json`.
+- Result:
+  - **The design works; LangGraph cooperates.** Settled first by
+    `experiments/langgraph_parallel_emission.py`, against a pre-stated kill criterion:
+    `astream` emits **per node, not per superstep** -- the fast branch's update arrives
+    **799 ms** before the slow one, and the parallel graph totals 1,005 ms against 1,200 ms
+    sequential. Also found that `StateGraph(dict)` makes the whole state one `LastValue`
+    channel, so two concurrent writers raise `InvalidUpdateError`; a `TypedDict` with
+    **disjoint keys per node** is required, which is load-bearing rather than tidiness.
+  - **But the talker is not fast in practice, so H3 is not supported.** Per-turn gaps
+    between `Speak` and `ShowResults`: **2 ms, 318 ms, 1 ms, 2 ms**. The talker finishes at
+    essentially the same moment as the reasoner. Two causes, both infrastructural: Ollama
+    answers one request at a time, so the second request simply queues; and three resident
+    models (`qwen3:8b` 5.2 GB + `qwen2.5:3b` 1.9 GB + the shopper's 7.8 GB) do not sit
+    comfortably in 24 GB, so a talker call can pay a model load. The architecture doc named
+    "two models in memory" as V2's main risk; this is that risk arriving.
+  - **V2 is not faster than V1 once V1 is measured cleanly.** In this run V2's time to
+    first event is 2,844 ms against V1's 5,739 ms -- but V1 measured 2,662 ms in the clean
+    pilot, so its number here is inflated by the same model thrash V2 introduced. Like for
+    like, V2 ~= V1 on time to first response. Token cost is slightly lower (4,270 against
+    4,466 per session) since one of the two calls is on a 3b model.
+  - **A measurement fault, the third of this family: `rollup()` is wrong under genuine
+    concurrency.** V2 reports model time **37,466 ms against a wall time of 24,237 ms**.
+    Span durations are summed as though sequential, so concurrent branches double-count,
+    and `overhead_s = wall - model - tool` goes negative and is clamped to **0.0 ms**. The
+    framework-overhead number D13 rests on is therefore meaningless for any fan-out
+    variant. Not fixed. Startup spans and apparatus spans were the first two of this
+    family; the pattern is that every new execution shape breaks an assumption the rollup
+    makes about time being a straight line.
+- What it means / next step: H3 cannot be tested as designed while Ollama serialises. The
+  obvious spike is `OLLAMA_NUM_PARALLEL`, or a second Ollama on another port, so the two
+  branches genuinely overlap -- but 24 GB with three resident models is the binding
+  constraint and may not allow it. Either way the rollup has to learn about concurrent
+  spans before any multi-agent latency number means anything, and that is the thing to fix
+  before V3, which fans out wider.
+
 ## 2026-11-23: pilot re-run on a baseline that understands negation
 - Question: how much of V1's measured advantage was V0 being broken?
 - Setup: identical to the 2026-11-20 re-run — 120 sessions, 20 dev targets, 3 seeds, LLM

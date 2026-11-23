@@ -175,6 +175,12 @@ class LLMConfig:
     host: str = "http://localhost:11434"
     #: D8: the simulated shopper must not be the system's own model.
     shopper_model: str = "llama3.2-vision:11b"
+    #: V2's fast half. Small on purpose: it restates the request and never
+    #: describes results, so it needs fluency rather than reasoning. The same
+    #: 3b model was rejected for V1's *reasoner* (D26) because it dropped
+    #: constraints and miscounted results -- neither of which this job asks of
+    #: it.
+    talker_model: str = "qwen2.5:3b"
     #: Greedy. A variant that answers differently each run cannot be compared.
     temperature: float = 0.0
     #: The shopper is the one thing that **must** vary between runs. D8 asks

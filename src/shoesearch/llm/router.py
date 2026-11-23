@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
-from shoesearch.tracing import NullTracer, SpanKind, Tracer
+from shoesearch.tracing import NullTracer, Span, SpanKind, Tracer
 
 
 @dataclass(frozen=True)
@@ -140,6 +140,26 @@ class ModelRouter:
 
     def backend(self, role: str | None = None) -> LLMBackend:
         return self._backends[role or self._default]
+
+    def branch(self, parent: Span | None = None) -> ModelRouter:
+        """A router for one concurrent branch, sharing backends and accounting.
+
+        Two branches calling one router would push and pop one parent stack in
+        an order nobody controls, which is the D20 bug: the spans all appear
+        and only the tree is wrong. Each branch takes a router whose tracer is
+        a branch view anchored at ``parent``.
+
+        What is shared matters as much as what is not. The **backends** are
+        shared, because a second connection per branch would measure the
+        connection. The **call list** is shared by reference, so
+        ``call_count`` and ``total_tokens`` still total the whole turn however
+        many branches ran -- a branch that counted its own calls would make a
+        fan-out variant look cheaper than it is, which is the comparison this
+        project exists to make.
+        """
+        view = ModelRouter(self._backends, default=self._default, tracer=self.tracer.branch(parent))
+        view.calls = self.calls
+        return view
 
     def complete(
         self, prompt: str, role: str | None = None, purpose: str = "", **options: object

@@ -1,0 +1,274 @@
+"""V2: talker-reasoner.
+
+A small fast model speaks while a larger one does the work. It exists to test
+H3 -- that splitting the turn sharply cuts time to first response without
+costing accuracy -- and it is the first variant that genuinely fans out, which
+is why the tracer had to learn per-branch views (D20) before it could be built.
+
+**What V1 could not do.** V1 emits ``Speak`` and ``ShowResults`` together at
+the end of the turn, because it has nothing to say until the reasoning is
+finished: the shopper waits ~2.7 s in silence. V2 breaks that coupling. The
+talker answers from the utterance alone, in a few hundred milliseconds, and the
+reasoner's results follow when they are ready.
+
+**The failure mode this design invites, and the guard against it.** The talker
+speaks *before* any shoe has been retrieved, so it knows nothing about what
+will be shown. A talker that describes results is inventing them, and "false
+attribute claims" is a metric this project reports. So the talker is given no
+results, is told it has none, and is prompted to restate the request rather
+than answer it. The architecture doc names state sync between the two halves
+as V2's main risk; this is the sharp edge of it.
+
+**On concurrency, honestly.** The two halves are launched concurrently and the
+talker is issued first. Ollama answers one request at a time, so locally the
+reasoner is queued behind the talker rather than overlapping it: the code is
+concurrent and the server is not. That makes time to first response real --
+the talker's reply genuinely arrives early -- while time to *results* is
+talker plus reasoner rather than the maximum of the two. On a backend that
+serves requests in parallel the same code overlaps them. Every V2 latency
+number needs that sentence beside it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any, TypedDict
+
+from shoesearch.agents.interface import (
+    Done,
+    DoneReason,
+    Event,
+    SessionState,
+    ShowResults,
+    Speak,
+    Utterance,
+)
+from shoesearch.agents.tools import SearchTools
+from shoesearch.agents.v1_agent import ToolCall, parse_tool_call
+from shoesearch.llm.router import ModelRouter
+
+TALKER_PROMPT = """You are a shop assistant talking to a shopper. They just said:
+"{utterance}"
+
+{history}
+You are about to search, so you have NOT seen any shoes yet.
+
+Say one short sentence, out loud, telling them what you are going looking for.
+Repeat back what they asked for in your own words.
+
+Rules:
+- you have no results, so do not mention any shoe, brand, material or number
+- do not say what you found, because you have not found anything yet
+- one sentence, spoken, addressed to them as "you"
+"""
+
+REASONER_PROMPT = """You help a shopper find shoes. Choose one tool for this turn.
+
+Tools:
+  search_text(query: str)      - find shoes matching a description
+  search_similar(item_id: str) - find shoes that look like one already shown
+
+Conversation so far:
+{history}
+
+Items currently shown: {shown}
+Shopper just said: {utterance}
+
+Reply with only JSON, like {{"tool": "search_text", "query": "black leather boots"}}
+"""
+
+
+class TurnState(TypedDict, total=False):
+    """What flows between the graph's nodes.
+
+    ``talk`` writes ``reply``; ``reason`` writes ``call`` and ``result``. The
+    two sets must stay disjoint: a key written by both concurrent nodes is one
+    channel receiving two values in a superstep, which LangGraph rejects.
+    """
+
+    session: SessionState
+    utterance: str
+    talk_router: ModelRouter
+    reason_router: ModelRouter
+    reply: str
+    call: ToolCall
+    result: Any
+
+
+class V2TalkerReasoner:
+    """Two models per turn: one to speak, one to search.
+
+    The split is the point of comparison. V1 spends two calls on one model and
+    says nothing until both are done; V2 spends one call on a small model that
+    speaks immediately and one on the large model that searches. So V2 should
+    be both **faster to first response** and **cheaper in tokens** than V1,
+    while retrieving through the identical tools -- which is what makes any
+    difference in success@k attributable to the architecture.
+    """
+
+    name = "V2"
+
+    def __init__(
+        self,
+        tools: SearchTools,
+        router: ModelRouter,
+        top_k: int = 10,
+        max_turns: int = 8,
+    ) -> None:
+        self.tools = tools
+        self.router = router
+        self.top_k = top_k
+        self.max_turns = max_turns
+        self.fallbacks = 0
+        self._graph: Any | None = None
+
+    @property
+    def graph(self) -> Any:
+        """Compiled once: the two halves as concurrent branches of one graph.
+
+        Both nodes take an edge from START, so LangGraph runs them in one
+        superstep. Two things about this were settled by measurement rather
+        than by reading, in ``experiments/langgraph_parallel_emission.py``:
+
+        ``astream(stream_mode="updates")`` emits **per node as it finishes**,
+        not per superstep -- the fast node's update arrives at +209 ms while
+        the slow one is still running. That is what lets ``respond`` speak
+        before the search is done, and without it V2 would be V1 with extra
+        steps.
+
+        The state must be a ``TypedDict`` whose keys the two nodes do not
+        share. ``StateGraph(dict)`` makes the whole state one ``LastValue``
+        channel and concurrent writes raise ``InvalidUpdateError``; separate
+        keys are separate channels. So ``talk`` writes only ``reply`` and
+        ``reason`` writes only ``call`` and ``result``, and the disjointness
+        is load-bearing rather than tidiness.
+        """
+        if self._graph is None:
+            from langgraph.graph import END, START, StateGraph
+
+            builder = StateGraph(TurnState)
+            builder.add_node("talk", self._talk_node)
+            builder.add_node("reason", self._reason_node)
+            builder.add_edge(START, "talk")
+            builder.add_edge(START, "reason")
+            builder.add_edge("talk", END)
+            builder.add_edge("reason", END)
+            self._graph = builder.compile()
+        return self._graph
+
+    # --- the two halves ---------------------------------------------------
+
+    def _history(self, session: SessionState) -> str:
+        earlier = session.turns[:-1][-4:]
+        if not earlier:
+            return ""
+        return "Earlier they said:\n" + "\n".join(f"- {turn.text}" for turn in earlier) + "\n"
+
+    def talk(self, session: SessionState, utterance: str, router: ModelRouter) -> str:
+        """The fast half. Knows the request and nothing else, deliberately."""
+        response = router.complete(
+            TALKER_PROMPT.format(utterance=utterance, history=self._history(session)),
+            role="talker",
+            purpose="v2_talk",
+        )
+        spoken = " ".join(response.text.split()).strip().strip('"')
+        if not spoken:
+            self.fallbacks += 1
+            return "Let me find those for you."
+        return spoken
+
+    def reason(self, session: SessionState, utterance: str, router: ModelRouter):  # noqa: ANN201
+        """The slow half: choose a tool, run it, record what was shown."""
+        decision = router.complete(
+            REASONER_PROMPT.format(
+                history="\n".join(f"shopper: {t.text}" for t in session.turns[:-1][-4:])
+                or "(nothing yet)",
+                shown=", ".join(session.shown[-self.top_k :]) or "none",
+                utterance=utterance,
+            ),
+            role="reasoner",
+            purpose="v2_tool_choice",
+        )
+        call = parse_tool_call(decision.text)
+        if call is None:
+            self.fallbacks += 1
+            call = ToolCall("search_text", {"query": utterance}, malformed=True)
+
+        try:
+            result = self._run_tool(call, session)
+        except (KeyError, ValueError):
+            self.fallbacks += 1
+            call = ToolCall("search_text", {"query": utterance}, malformed=True)
+            result = self.tools.search_text(utterance, top_k=self.top_k)
+        return call, result
+
+    def _run_tool(self, call: ToolCall, session: SessionState):  # noqa: ANN202
+        if call.tool == "search_similar":
+            item_id = call.arguments.get("item_id") or (session.shown[0] if session.shown else "")
+            if not item_id:
+                raise ValueError("search_similar needs an item_id")
+            return self.tools.search_similar(str(item_id), top_k=self.top_k)
+        if call.tool == "search_text":
+            query = call.arguments.get("query") or call.arguments.get("text") or ""
+            if not str(query).strip():
+                raise ValueError("search_text needs a query")
+            return self.tools.search_text(str(query), top_k=self.top_k)
+        raise ValueError(f"unknown tool {call.tool!r}")
+
+    # --- graph nodes, which only adapt the halves to LangGraph's dict state -
+
+    def _talk_node(self, state: dict) -> dict:
+        return {"reply": self.talk(state["session"], state["utterance"], state["talk_router"])}
+
+    def _reason_node(self, state: dict) -> dict:
+        call, result = self.reason(state["session"], state["utterance"], state["reason_router"])
+        return {"call": call, "result": result}
+
+    # --- the turn ----------------------------------------------------------
+
+    async def respond(self, session: SessionState, utterance: Utterance) -> AsyncIterator[Event]:
+        session.record_turn(utterance)
+
+        # Each branch gets its own router, so its spans are parented to the
+        # turn rather than to whichever branch happened to be on the stack
+        # (D20). The call list is shared, so the turn's token count is still
+        # the whole turn's.
+        parent = self.router.tracer.current
+        talk_router = self.router.branch(parent)
+        reason_router = self.router.branch(parent)
+
+        # Streamed per node rather than awaited as a whole: that is the only
+        # reason the shopper hears anything before the search finishes. Each
+        # update is emitted as its node returns, so `talk` lands first and
+        # `reason` follows whenever it is ready.
+        spoken = False
+        result = None
+        call: ToolCall | None = None
+        async for update in self.graph.astream(
+            TurnState(
+                session=session,
+                utterance=utterance.text,
+                talk_router=talk_router,
+                reason_router=reason_router,
+            ),
+            stream_mode="updates",
+        ):
+            if "talk" in update:
+                spoken = True
+                yield Speak(update["talk"].get("reply") or "Let me find those for you.")
+            if "reason" in update:
+                call = update["reason"]["call"]
+                result = update["reason"]["result"]
+
+        # A talker that failed must not cost the turn its results: the whole
+        # design premise is that the two halves are independent.
+        if not spoken:
+            self.fallbacks += 1
+            yield Speak("Let me find those for you.")
+
+        if result is not None and call is not None:
+            session.record_results(result.hits)
+            yield ShowResults(hits=result.hits, strategy=f"v2_{call.tool}")
+
+        if session.turn_number >= self.max_turns:
+            yield Done(DoneReason.TURN_LIMIT)

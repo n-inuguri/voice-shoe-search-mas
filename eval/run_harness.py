@@ -41,9 +41,10 @@ from eval.targets import (  # noqa: E402
 from shoesearch.agents.tools import CatalogueTools  # noqa: E402
 from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary  # noqa: E402
 from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
+from shoesearch.agents.v2_talker_reasoner import V2TalkerReasoner  # noqa: E402
 from shoesearch.config import load_config  # noqa: E402
 from shoesearch.demo import fake_handler  # noqa: E402
-from shoesearch.llm.router import ModelRouter  # noqa: E402
+from shoesearch.llm.router import FakeLLM, ModelRouter  # noqa: E402
 from shoesearch.tracing import Tracer  # noqa: E402
 
 TARGETS_PATH = _ROOT / "eval" / "targets.json"
@@ -73,6 +74,24 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
         else:
             router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
         return V1Agent(tools, router, config.retrieval.top_k)
+    if name == "V2":
+        # Two roles, two models: a small talker and the full reasoner. With
+        # the fake backend both roles share one stand-in, which exercises the
+        # wiring but measures nothing about the split.
+        if backend == "ollama":
+            from shoesearch.llm.ollama import OllamaBackend
+
+            backends = {
+                "talker": OllamaBackend(config.llm.talker_model, host=config.llm.host),
+                "reasoner": OllamaBackend(config.llm.model, host=config.llm.host),
+            }
+        else:
+            backends = {
+                "talker": FakeLLM(handler=fake_handler),
+                "reasoner": FakeLLM(handler=fake_handler),
+            }
+        router = ModelRouter(backends, default="reasoner", tracer=tracer)
+        return V2TalkerReasoner(tools, router, config.retrieval.top_k)
     raise ValueError(f"unknown architecture {name!r}")
 
 
@@ -159,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--targets", type=int, default=60, help="targets to sample")
     parser.add_argument("--seeds", type=int, default=1, help="runs per (target, architecture)")
     parser.add_argument("--split", default="dev", choices=("dev", "held_out", "all"))
-    parser.add_argument("--variants", default="V0,V1", help="comma-separated")
+    parser.add_argument("--variants", default="V0,V1", help="comma-separated, e.g. V0,V1,V2")
     parser.add_argument("--model", default="fashion")
     parser.add_argument(
         "--shopper",
@@ -226,11 +245,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"shopper: {shopper_model} via Ollama (D8: a different family from the system's)")
     else:
         print("shopper: scripted (deterministic, no model calls)")
-    if "V1" in args.variants:
+    if "V1" in args.variants or "V2" in args.variants:
         print(
-            f"V1 thinks with: {config.llm.model} via Ollama (D26)"
+            f"agents think with: {config.llm.model} via Ollama (D26)"
+            + (f", talker {config.llm.talker_model}" if "V2" in args.variants else "")
             if args.agent_backend == "ollama"
-            else "V1 thinks with: the fake LLM (echoes the utterance back as a query)"
+            else "agents think with: the fake LLM (echoes the utterance back as a query)"
         )
 
     traces: list[Tracer] = []
@@ -277,8 +297,14 @@ def main(argv: list[str] | None = None) -> int:
             "      scripted one but is still working from a list of attributes it\n"
             "      was handed -- it is not a recording of a person"
         )
-    if "V1" in names and args.agent_backend == "fake":
-        caveats.append("V1 runs on the fake LLM, so no V0-versus-V1 number here is about agents")
+    if {"V1", "V2"} & set(names) and args.agent_backend == "fake":
+        caveats.append("the agents run on the fake LLM, so no comparison here is about agents")
+    if "V2" in names:
+        caveats.append(
+            "V2's two halves are launched concurrently but Ollama serves one request at\n"
+            "      a time, so its time to *results* is talker plus reasoner rather than the\n"
+            "      maximum of the two -- pessimistic against any parallel deployment"
+        )
     caveats.append(f"success means the target entered the top k at any turn, max {MAX_TURNS} turns")
 
     print("\n  Caveats, which travel with these numbers:")
