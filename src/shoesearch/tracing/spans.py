@@ -114,6 +114,38 @@ class Tracer:
     def current(self) -> Span | None:
         return self._stack[-1] if self._stack else None
 
+    def branch(self, parent: Span | None = None) -> Tracer:
+        """A view on this trace with its own parent stack, for one branch (D20).
+
+        The view shares this tracer's span list and trace id, so everything
+        still lands in one tree, but it carries a **separate** stack anchored
+        at ``parent`` (the currently open span by default).
+
+        This exists because one shared stack cannot survive fan-out. With four
+        specialists running at once, the M1 tracer parented **1 of 4** agent
+        spans to the turn span -- in sync nodes on four OS threads *and* in
+        async nodes on one thread interleaved at await points. So it was never
+        a threading bug: concurrent branches push and pop a single stack in an
+        order nobody controls, and whichever span happens to be on top becomes
+        the parent. The spans still all appear and the tree is merely wrong,
+        which is the dangerous shape, because every latency attribution built
+        on it (H3, H6, and the framework-overhead subtraction of D13) would be
+        quietly false rather than visibly broken.
+
+        Give each concurrent branch its own view and parents stay explicit,
+        which is what D19 chose over ambient context propagation.
+
+        Concurrency: a view only ever appends to the shared list, which is
+        atomic, and reads its own stack. Two views must not be used from the
+        same branch, and one view must not be shared between branches -- that
+        is the bug this fixes, reintroduced.
+        """
+        view = Tracer(trace_id=self.trace_id, clock=self._clock)
+        view.spans = self.spans
+        anchor = parent if parent is not None else self.current
+        view._stack = [anchor] if anchor is not None else []
+        return view
+
     @contextmanager
     def span(
         self, name: str, kind: SpanKind = SpanKind.INTERNAL, **attributes: Any
@@ -271,3 +303,12 @@ class NullTracer(Tracer):
         self, name: str, kind: SpanKind = SpanKind.INTERNAL, **attributes: Any
     ) -> Iterator[Span]:
         yield Span(name=name, kind=kind, span_id="", trace_id="", start_time=0.0, end_time=0.0)
+
+    def branch(self, parent: Span | None = None) -> Tracer:
+        """Itself: there is nothing to keep separate when nothing is recorded.
+
+        Returning a real view would be worse than useless -- an untraced run
+        would start allocating tracers per branch, so the traced and untraced
+        paths would differ in exactly the place fan-out is being measured.
+        """
+        return self

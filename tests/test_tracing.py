@@ -8,6 +8,7 @@ and would not test anything the arithmetic does not.
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -17,7 +18,7 @@ from shoesearch.agents.tools import CatalogueTools
 from shoesearch.llm.router import ModelRouter
 from shoesearch.tracing import NullTracer, SpanKind, Tracer
 from shoesearch.tracing.otel import _as_int, export_to_otel
-from shoesearch.tracing.spans import APPARATUS_ATTRIBUTE
+from shoesearch.tracing.spans import APPARATUS_ATTRIBUTE, Span
 
 
 class FakeClock:
@@ -396,3 +397,103 @@ def test_attributes_and_errors_survive_the_export() -> None:
     assert span.attributes["gen_ai.request.model"] == "qwen3"
     assert span.attributes["shoesearch.span_kind"] == "model"
     assert span.status.status_code.name == "ERROR"
+
+
+# --- fan-out (D20) ---------------------------------------------------------
+
+
+def _fan_out_with(tracer: Tracer, use_branch: bool, agents: int = 4) -> tuple[Span, list[Span]]:
+    """``agents`` 'specialists' under one turn span, on that many OS threads.
+
+    A barrier rather than a sleep: every thread is inside its own span before
+    any of them leaves, so the overlap is guaranteed instead of likely. A
+    timing-dependent test of a timing bug is no test at all.
+    """
+    import concurrent.futures
+    import threading
+
+    gate = threading.Barrier(agents)
+
+    with tracer.span("turn", SpanKind.TURN) as turn:
+
+        def work(n: int) -> None:
+            view = tracer.branch(turn) if use_branch else tracer
+            with view.span(f"agent-{n}", SpanKind.AGENT):
+                gate.wait(timeout=5)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=agents) as pool:
+            list(pool.map(work, range(agents)))
+
+    spans = [s for s in tracer.spans if s.kind is SpanKind.AGENT]
+    return turn, spans
+
+
+def test_one_shared_stack_cannot_survive_fan_out() -> None:
+    """The bug D20 exists for, pinned so the fix cannot be quietly reverted.
+
+    The spans all appear and only the *tree* is wrong, which is why this went
+    unnoticed: nothing errors, the trace looks populated, and every latency
+    attribution built on it is false.
+    """
+    turn, agents = _fan_out_with(Tracer(), use_branch=False)
+    assert len(agents) == 4, "every span is still recorded -- only the tree is wrong"
+    correctly_parented = [s for s in agents if s.parent_id == turn.span_id]
+    assert len(correctly_parented) == 1, "the spike measured exactly 1 of 4"
+
+
+def test_a_branch_view_parents_every_concurrent_span() -> None:
+    tracer = Tracer()
+    turn, agents = _fan_out_with(tracer, use_branch=True)
+    assert len(agents) == 4
+    assert all(s.parent_id == turn.span_id for s in agents), "4 of 4, not 1 of 4"
+    assert all(s.trace_id == tracer.trace_id for s in agents), "still one trace"
+    assert len(tracer.children_of(turn)) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_branch_view_works_for_async_fan_out_too() -> None:
+    """One thread, interleaved at await points: the same bug, no threads."""
+    tracer = Tracer()
+
+    with tracer.span("turn", SpanKind.TURN) as turn:
+
+        async def work(n: int) -> None:
+            view = tracer.branch(turn)
+            with view.span(f"agent-{n}", SpanKind.AGENT):
+                await asyncio.sleep(0.01)
+
+        await asyncio.gather(*(work(n) for n in range(4)))
+
+    agents = [s for s in tracer.spans if s.kind is SpanKind.AGENT]
+    assert len(agents) == 4
+    assert all(s.parent_id == turn.span_id for s in agents)
+
+
+def test_a_branch_shares_the_span_list_so_the_rollup_sees_everything() -> None:
+    """A view that collected its own spans would hide them from the rollup."""
+    tracer = Tracer()
+    with tracer.span("turn", SpanKind.TURN) as turn:
+        view = tracer.branch(turn)
+        with view.span("llm.call", SpanKind.MODEL):
+            pass
+
+    assert len(tracer.spans) == 2
+    assert tracer.rollup()["model_calls"] == 1
+
+
+def test_a_branch_nests_normally_inside_itself() -> None:
+    """Within one branch the stack still works: a tool under its agent."""
+    tracer = Tracer()
+    with tracer.span("turn", SpanKind.TURN) as turn:
+        view = tracer.branch(turn)
+        with view.span("agent", SpanKind.AGENT) as agent, view.span("tool.search", SpanKind.TOOL):
+            pass
+
+    tool = next(s for s in tracer.spans if s.kind is SpanKind.TOOL)
+    assert tool.parent_id == agent.span_id
+
+
+def test_the_null_tracer_hands_back_itself_rather_than_a_view() -> None:
+    """An untraced run must not start allocating tracers per branch."""
+    null = NullTracer()
+    assert null.branch() is null

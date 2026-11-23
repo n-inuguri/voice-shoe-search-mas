@@ -58,12 +58,14 @@ Streaming events, not a single return value, so the talker-reasoner variant can 
 
 The diagram shows V2 (talker-reasoner). Other variants emit the same events in different patterns. V1 emits `Speak` and `ShowResults` together at the end.
 
-Initial latency targets (proposals to calibrate in M2, not measurements):
+Latency reference points, **calibrated in M2 and no longer pass bars** (D30):
 
 - First audio within about 2.5 s of the end of the shopper's speech, for variants with a fast talker.
 - Results grid within about 8 s.
 
-Ollama answers one request at a time, so parallel agents on one laptop do not run in parallel. Measure latency end to end. Treat it as a headline result, not an implementation detail.
+These are reported, not enforced. This is a research platform, not a production system, so **accuracy wins over latency** and a variant is never disqualified for being slow — it is published as slower. V1 already costs about 109x V0's time to first result (2,662 ms against 24.5 ms) and is kept, because it is 16.7 points better on satisfied@5. The only remaining ceiling is practical: a turn beyond about 30 s makes a live demo unwatchable, so treat that as a signal to look, not a gate.
+
+Ollama answers one request at a time, so parallel agents on one laptop do not run in parallel. A fan-out variant's wall time is therefore the **sum** of its branches, not the maximum, and its latency here is pessimistic against any parallel deployment. Say so beside every multi-agent latency number. Measure end to end regardless: latency stays a headline *result* (H3, H6) even though it is not a constraint.
 
 ## 4. Architecture variants
 
