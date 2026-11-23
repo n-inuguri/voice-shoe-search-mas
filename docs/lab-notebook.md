@@ -53,6 +53,20 @@ Entry template:
   | `mistral:7b` | 689 ms | 0 | 2 | Apache-2.0 |
   | `qwen3:4b` | **71,285 ms** | 0 | 0 | Apache-2.0 |
 
+  Then `qwen3:1.7b` was pulled (1.4 GB, approved) and the bars had to be fixed before it
+  could be read. It cleared both *enforced* bars at 306 ms while duplicating **every one of
+  six replies** — "I'm looking for leather heels for women. You asked for leather heels for
+  women." Three bars were declared in the docstring and only two were applied in the
+  verdict. The duplication was also invited: the prompt said *"Repeat back what they asked
+  for in your own words"* directly beneath its own *"one sentence"* rule. Removing that line
+  is a prompt fix that applies to every candidate equally, so all were re-run:
+
+  | model | p50 | invented | over one sentence | licence | verdict |
+  | --- | --- | --- | --- | --- | --- |
+  | **`qwen3:1.7b`** | **211 ms** | 0 | **0/6** | **Apache-2.0** | **PASS** |
+  | `qwen2.5:3b` | 292 ms | 0 | 1/6 | Qwen Research | pass, but worse |
+  | `mistral:7b` | 618 ms | 0 | 0/6 | Apache-2.0 | slow |
+
   - Ollama's `qwen3:4b` tag now serves **Qwen3-4B-Thinking-2507**, whose chat template has
     **no `/no_think` branch**: it ends every prompt with a literal `<think>`, so the
     request's `think: false` has nothing to switch off. `qwen3:8b`, the April hybrid the
@@ -64,13 +78,27 @@ Entry template:
     matched neither a `<think>...</think>` pair nor a leading `<think>`. The monologue was
     scored as the reply. Fixed and tested (`tests/test_llm.py`); with the fix the model is
     the best-mannered of the three on content.
-- What it means: nothing passed both bars, so D33 stops being free and becomes a choice —
-  licence, memory, or latency. Noted honestly: **the 500 ms bar is in tension with D30**
-  (latency reported, not gated). What V2's premise needs is talker p50 comfortably under the
-  reasoner's ~1.2 s, which `mistral:7b`'s 689 ms meets; but that is a bar reconsidered after
-  seeing the data, so it is recorded rather than rewritten. Untested and most likely to
-  clear both: `qwen3:1.7b` (~1.4 GB, April hybrid). Sixth measurement fault of M2, and the
-  second today found only by reading transcripts rather than aggregates.
+- What it means: **D33 landed, and the licence-clean model is also the better one** — 211 ms
+  against the incumbent's 292 ms, and no reply over one sentence against one in six. The
+  last divergence from hard constraint 1 is closed at no cost in quality, which is the
+  outcome the decision assumed without evidence and now has some.
+  - **The experiment was wrong twice before the models were.** First `strip_thinking` scored
+    a monologue as a reply; then three bars were declared and two enforced, so a model that
+    said everything twice passed. Both were found by reading the printed replies, not the
+    verdict line. Sixth and seventh measurement faults of M2.
+  - **The invention detector is a regex, not a judge**, and it shows: the *incumbent* said
+    "I see something with a buckle closure here!" — a claim to have seen results that do not
+    exist yet, which is precisely what criterion 2 exists to catch — and scored zero,
+    because the pattern looks for brands, materials and counts. Reported as a known limit
+    rather than patched into looking thorough. `qwen3:1.7b` has a milder version: it renders
+    "in suede" as "something soft and comfortable", dropping the stated attribute for a
+    paraphrase. Harmless to retrieval, since the reasoner builds the query, but it is the
+    talker's words that get spoken aloud.
+  - Operational note worth more than it looks: **"qwen3" does not tell you whether a tag
+    reasons.** `qwen3:4b` is a Thinking-2507 checkpoint; `qwen3:1.7b` and `qwen3:8b` are
+    April hybrids that honour `think: false`. The check is
+    `ollama show <tag> --template | grep -i think` — a `/no_think` branch means the flag
+    works, and its absence means the reasoning is the model.
 
 ## 2026-11-23: a smaller shopper, and two licences that were never checked
 - Question: can the shopper's 7.8 GB vision model be replaced by a 2 GB text model, freeing

@@ -184,11 +184,17 @@ class LLMConfig:
     #: shoe the catalogue does not contain measures nothing.
     shopper_model: str = "llama3.2-vision:11b"
     #: V2's fast half. Small on purpose: it restates the request and never
-    #: describes results, so it needs fluency rather than reasoning. The same
-    #: 3b model was rejected for V1's *reasoner* (D26) because it dropped
-    #: constraints and miscounted results -- neither of which this job asks of
-    #: it.
-    talker_model: str = "qwen2.5:3b"
+    #: describes results, so it needs fluency rather than reasoning.
+    #:
+    #: Was ``qwen2.5:3b`` until D33 found that 3B is one of Qwen2.5's two
+    #: non-Apache sizes. Measured against the talker bars
+    #: (``experiments/talker_candidates.py``), the licence-clean replacement is
+    #: also the better model: **211 ms against 292 ms, and no reply over one
+    #: sentence against one in six**. Checked, because "qwen3" does not say
+    #: whether a tag reasons -- ``qwen3:4b`` now serves a Thinking-2507
+    #: checkpoint with no ``/no_think`` branch and a p50 of 71 s, while 1.7B
+    #: and 8B are the April hybrids that honour the flag.
+    talker_model: str = "qwen3:1.7b"
     #: Greedy. A variant that answers differently each run cannot be compared.
     temperature: float = 0.0
     #: The shopper is the one thing that **must** vary between runs. D8 asks

@@ -55,12 +55,12 @@ TALKER_PROMPT = """You are a shop assistant talking to a shopper. They just said
 You are about to search, so you have NOT seen any shoes yet.
 
 Say one short sentence, out loud, telling them what you are going looking for.
-Repeat back what they asked for in your own words.
 
 Rules:
 - you have no results, so do not mention any shoe, brand, material or number
 - do not say what you found, because you have not found anything yet
 - one sentence, spoken, addressed to them as "you"
+- say it once; do not restate it afterwards in their words
 """
 
 REASONER_PROMPT = """You help a shopper find shoes. Choose one tool for this turn.

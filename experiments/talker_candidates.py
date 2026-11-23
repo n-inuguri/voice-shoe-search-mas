@@ -19,7 +19,16 @@ Kill criteria, stated before running:
    than this leaves no useful gap and the second model buys nothing.
 2. **Zero invented specifics** across every utterance: no brand, no material
    the shopper did not say, no count of results.
-3. **One sentence.** A paragraph is not a spoken reply.
+3. **One sentence**, in at least five of the six replies. A paragraph is not a
+   spoken reply. **The count was made precise after the first run, which is
+   worth saying plainly**: the bar was stated as "one sentence" and enforced
+   only in the printout, not in the verdict -- three bars declared, two
+   applied. `qwen3:1.7b` then passed both enforced bars at 306 ms while
+   duplicating every single reply ("I'm looking for leather heels for women.
+   You asked for leather heels for women."), which is not what a reader of the
+   bar would have expected to pass. Five of six keeps the distinction the bar
+   was reaching for -- an occasional two-clause reply is not a stuck record --
+   and the threshold is recorded here rather than quietly chosen.
 
 A candidate failing (2) is rejected outright; failing (1) is a reason to try a
 smaller size. Three models have already proved on this project that a smaller
@@ -57,7 +66,7 @@ from shoesearch.llm.ollama import OllamaBackend, OllamaUnavailable
 #: licence swap costs in behaviour matters more than knowing a candidate passes
 #: in isolation. ``qwen3:4b`` stays in the list although it is already
 #: disqualified: see the note on reasoning checkpoints above.
-CANDIDATES = ("qwen2.5:3b", "mistral:7b", "qwen3:4b")
+CANDIDATES = ("qwen2.5:3b", "qwen3:1.7b", "mistral:7b")
 
 #: Real utterances, taken from the LLM shopper's pilot transcripts.
 UTTERANCES = (
@@ -70,6 +79,8 @@ UTTERANCES = (
 )
 
 MAX_P50_S = 0.5
+#: Of six replies. See kill criterion 3 on why this is a count and not zero.
+MAX_MULTI_SENTENCE = 1
 
 #: Specifics a talker cannot know before the search has run. Brands come from
 #: the catalogue's own list via the vocabulary; these are the generic traps.
@@ -130,13 +141,23 @@ def main() -> int:
     print(f"{'model':<14} {'p50':>8}  {'invented':>8}  {'multi':>6}  verdict")
     passing = []
     for model, p50, invented, multi in rows:
-        ok = invented == 0 and p50 <= MAX_P50_S
-        verdict = "PASS" if ok else ("REJECT (invented)" if invented else "slow")
+        ok = invented == 0 and p50 <= MAX_P50_S and multi <= MAX_MULTI_SENTENCE
+        if invented:
+            verdict = "REJECT (invented)"
+        elif p50 > MAX_P50_S:
+            verdict = "slow"
+        elif multi > MAX_MULTI_SENTENCE:
+            verdict = "REJECT (says it twice)"
+        else:
+            verdict = "PASS"
         if ok:
             passing.append((p50, model))
         print(f"{model:<14} {p50 * 1000:7.0f}ms  {invented:>8}  {multi:>6}  {verdict}")
 
-    print(f"\nBars: p50 <= {MAX_P50_S * 1000:.0f} ms, zero invented specifics.")
+    print(
+        f"\nBars: p50 <= {MAX_P50_S * 1000:.0f} ms, zero invented specifics,"
+        f" at most {MAX_MULTI_SENTENCE} of {len(UTTERANCES)} replies over one sentence."
+    )
     if passing:
         print(f"Fastest passing candidate: {min(passing)[1]}")
     else:

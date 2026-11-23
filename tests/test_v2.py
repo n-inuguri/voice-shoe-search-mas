@@ -110,6 +110,20 @@ def test_the_talker_prompt_says_it_has_no_results() -> None:
     assert "not seen any shoes yet" in rendered.lower()
 
 
+def test_the_talker_prompt_does_not_ask_for_a_restatement() -> None:
+    """It used to, directly beneath its own "one sentence" rule.
+
+    `qwen3:1.7b` obeyed both: "I'm looking for leather heels for women. You
+    asked for leather heels for women." -- every reply, twice over. Small
+    models take a contradictory instruction literally rather than resolving
+    it, so the contradiction is the defect, not the model. Removing the line
+    took it to 0 of 6 replies over one sentence (D33).
+    """
+    rendered = TALKER_PROMPT.format(utterance="boots", history="").lower()
+    assert "repeat back" not in rendered
+    assert "say it once" in rendered
+
+
 # --- independence of the two halves -----------------------------------------
 
 
