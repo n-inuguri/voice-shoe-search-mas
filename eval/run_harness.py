@@ -153,6 +153,11 @@ async def run_all(
                 architecture = build_architecture(
                     name, tools, vocabulary, config, tracer, backend=agent_backend
                 )
+                # Build the graph before the session starts. The first
+                # langgraph import costs ~800 ms and was landing inside turn
+                # one, where it was indistinguishable from a slow model.
+                if hasattr(architecture, "warm"):
+                    architecture.warm()
                 shopper = build_shopper(shopper_kind, target, seed, config, shopper_model)
                 sessions[name].append(
                     await run_session(

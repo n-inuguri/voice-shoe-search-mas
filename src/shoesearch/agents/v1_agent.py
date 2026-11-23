@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, TypedDict
@@ -170,6 +171,20 @@ class V1Agent:
             builder.add_edge("compose_reply", END)
             self._graph = builder.compile()
         return self._graph
+
+    def warm(self) -> float:
+        """Build the graph before any shopper is waiting. Returns seconds.
+
+        The ``langgraph`` import inside ``graph`` is lazy, and the first one
+        costs about 700 ms -- which landed inside the first turn and was
+        reported as that turn's latency. Identical in shape to the CLIP
+        encoder cold start, and fixed the same way: pay it at startup, where
+        it is visible as startup rather than as a slow system. Anything
+        serving turns calls this, exactly as it calls ``tools.warm()``.
+        """
+        started = time.perf_counter()
+        _ = self.graph
+        return time.perf_counter() - started
 
     def _choose_tool(self, state: TurnState) -> TurnState:
         session = state["session"]

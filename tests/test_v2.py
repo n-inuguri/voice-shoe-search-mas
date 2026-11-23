@@ -193,3 +193,33 @@ async def test_results_are_recorded_on_the_session_for_the_next_turn() -> None:
 
     assert session.shown[:3] == ["item-0", "item-1", "item-2"]
     assert session.turn_number == 1
+
+
+# --- the graph is a cold start like any other -------------------------------
+
+
+def test_the_graph_is_built_before_any_turn() -> None:
+    """The lazy langgraph import costs ~800 ms and was landing inside turn one.
+
+    Same shape as the CLIP encoder cold start, and the same remedy: pay it at
+    startup, where it reads as startup rather than as a slow model. It took
+    the first Speak of a session from 1,376 ms down to 437 ms.
+    """
+    agent, _, _ = build()
+    assert agent._graph is None, "lazy until something asks"
+    elapsed = agent.warm()
+    assert agent._graph is not None
+    assert elapsed >= 0.0
+    assert agent.warm() < 0.01, "already built, so the second call is free"
+
+
+@pytest.mark.asyncio
+async def test_warming_does_not_change_what_a_turn_does() -> None:
+    """A warm-up that altered behaviour would be hiding a cost, not moving it."""
+    cold, _, _ = build()
+    warm, _, _ = build()
+    warm.warm()
+
+    cold_events = [type(e).__name__ for e in await collect(cold, "leather boots")]
+    warm_events = [type(e).__name__ for e in await collect(warm, "leather boots")]
+    assert cold_events == warm_events

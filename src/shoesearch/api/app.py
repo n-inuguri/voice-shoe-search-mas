@@ -276,6 +276,10 @@ def build_live(
                 live.warmed["llm"] = backend.warm()
             except Exception:  # noqa: BLE001 - reported by /api/health instead
                 live.warmed["llm"] = -1.0
+        # The LangGraph import is a cold start like any other: ~800 ms, and it
+        # landed inside the first turn until it was given a name here.
+        if hasattr(live.architecture, "warm"):
+            live.warmed["graph"] = live.architecture.warm()
     return live
 
 

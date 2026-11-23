@@ -12,6 +12,43 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-23: the talker was never slow -- the graph import and the apparatus were
+- Question: why does a 3b talker take two seconds inside V2 when it should take a few
+  hundred milliseconds?
+- Setup: Ollama's own `load_duration` / `prompt_eval_duration` / `eval_duration` on the
+  real `TALKER_PROMPT`; then the same call under V2's actual conditions; then V2
+  instrumented per graph node. Talker `qwen2.5:3b`, reasoner `qwen3:8b`.
+- Result:
+  - **The talker in isolation is 147 ms steady state** -- 60 ms load, 9 ms prompt eval
+    over 145 tokens, 73 ms generating 9 tokens. The first call pays 651 ms of model load.
+    So the model was never the problem.
+  - **Concurrent with the reasoner it is still fast**: 179 ms when issued first, 276 ms
+    when issued second, against a reasoner taking 1,943 ms and 522 ms respectively. Ollama
+    runs two *different* models together without trouble.
+  - **Cause 1, fixed: ~800 ms of `langgraph` import inside turn one.** The import sits in
+    the lazily-built `graph` property, so the first turn of every fresh architecture paid
+    it. Instrumenting the node showed it entering at **+727 ms** before doing any work.
+    This is the CLIP encoder cold start again, in a new place, and it gets the same
+    remedy: `warm()` on V1 and V2, called by the harness and the API beside
+    `tools.warm()`. First `Speak` of a session fell from **1,376 ms to 437 ms**.
+  - **Cause 2, not fixed and not ours: the evaluation apparatus is competing for memory.**
+    With two models resident, V2 behaves as designed -- `Speak` at 437-955 ms and a median
+    **358 ms** before the grid follows. Through the harness, which also holds the shopper's
+    `llama3.2-vision:11b` (7.8 GB), the gap collapses to **0.8 ms** again and the talker
+    returns to ~2.1 s. Three models in 24 GB is the binding constraint, and the apparatus
+    is one of the three.
+  - Ruled out along the way: CLIP search holding the GIL against the talker's thread. Six
+    searches take 69 ms in total and the talker is unaffected.
+  - Harness, after the fix: V2 time to first event **2,144 ms** against V1's 2,900 ms, wall
+    18,438 ms against 23,716 ms, **1.68x** model concurrency against V1's 1.00x.
+- What it means / next step: H3's mechanism is real and demonstrated -- 358 ms of hearing
+  before seeing, on a machine not also running the examiner. The apparatus perturbing the
+  system is the second time this has bitten, after the tracer charged the shopper's
+  thinking to V0: first it distorted the attribution, now it distorts the thing itself. The
+  cheap fix is a smaller different-family shopper -- `llama3.2:3b` is ~2 GB against 7.8 GB
+  and uses no vision weights V2 needs the memory for -- which would free ~5.8 GB. Needs a
+  download, so it needs asking.
+
 ## 2026-11-23: the rollup learns that time is not a straight line
 - Question: what should latency attribution mean when branches run at once?
 - Setup: `Tracer.covered_time()` merges span intervals; `rollup()` reports elapsed and
