@@ -47,7 +47,7 @@ web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
 experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
-docs/             architecture/, decisions.md, plan.md, licenses.md, lab-notebook.md
+docs/             architecture/, blog/, decisions.md, plan.md, licenses.md, lab-notebook.md
 tests/
 ```
 
@@ -114,7 +114,9 @@ Must:
       D29), a dev split silently holding 18 targets rather than 20 because `20 // 3`
       drops the remainder (fixed), and negation in 32% of turns with 24.6% feeding V0 a
       negated catalogue value as a positive constraint (recorded, **not** fixed))
-- [ ] Lab-notebook entries as results land
+- [x] Lab-notebook entries as results land (ongoing; six entries dated 2026-11-19 and
+      2026-11-20 cover the checkpoint spike, the voice loop, the LLM shopper, the pilot,
+      the re-banding and the V0 negation defect)
 
 Stretch:
 - [ ] VLM enrichment as an overnight job on a ~5k subset

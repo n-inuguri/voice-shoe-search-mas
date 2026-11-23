@@ -108,7 +108,7 @@ web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
 experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
-docs/             architecture/, decisions.md, plan.md, licenses.md, lab-notebook.md
+docs/             architecture/, blog/, decisions.md, plan.md, licenses.md, lab-notebook.md
 tests/
 ```
 

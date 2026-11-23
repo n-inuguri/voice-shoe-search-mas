@@ -1,0 +1,309 @@
+# Four papers disagree about multi-agent systems. Here is what survives reading them properly.
+
+I am building a voice-driven shoe-search assistant as an experiment platform. The point is
+not the shoes. The point is to compare a conventional NLU pipeline, a single agent with
+tools, and three multi-agent architectures on the same task, with the same retrieval, the
+same evaluation harness and the same hardware — and find out which of them is actually
+worth the money.
+
+Before building the multi-agent variants, I read the four sources most often cited for and
+against them. They appear to contradict each other. One tells you to keep it simple, one
+tells you flatly not to do it, one catalogues fourteen ways it breaks, and one reports an
+81% improvement. Read carefully, they agree more than they look like they do — and the
+disagreement that remains is the useful part.
+
+I also found that the most-quoted numbers from the most recent of them are wrong in
+circulation. That turned out to be the most practical thing in this post, so it gets its
+own section.
+
+---
+
+## 1. Most things called "multi-agent" are workflows
+
+Anthropic's [Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents)
+(Erik S. and Barry Zhang, December 2024) draws the distinction everything else depends on.
+**Workflows** are "systems where LLMs and tools are orchestrated through predefined code
+paths." **Agents** are systems where the model directs its own process, "maintaining control
+over how they accomplish tasks."
+
+The post names five patterns, and it is worth noticing that four of them are workflows:
+
+| Pattern | What it is | When |
+|---|---|---|
+| Prompt chaining | Each call processes the last one's output, with optional programmatic gates | The task decomposes cleanly into fixed subtasks |
+| Routing | Classify the input, send it to a specialised follow-up | Distinct categories handled better separately |
+| Parallelisation | *Sectioning* splits independent subtasks; *voting* runs the same one repeatedly | Speed, or multiple attempts for confidence |
+| Orchestrator-workers | A central model decomposes, delegates, synthesises | **Subtasks cannot be predicted in advance** |
+| Evaluator-optimiser | One model generates, another critiques, in a loop | Clear evaluation criteria and iteration demonstrably helps |
+
+Only the last row of the taxonomy — "agents" proper — hands control to the model.
+
+This matters because the orchestrator-workers pattern is what most people mean when they say
+they are building a multi-agent system, and its distinguishing feature is precise: subtasks
+"aren't pre-defined, but determined by the orchestrator." If you know the subtasks at design
+time, you do not have an agent problem. You have a workflow, and a workflow is predictable,
+cheaper and easier to debug.
+
+The post's own advice is unambiguous: "we recommend finding the simplest solution possible,
+and only increasing complexity when needed," and, with the emphasis in the original, "you
+should consider adding complexity _only_ when it demonstrably improves outcomes."
+
+Two caveats worth carrying. The page now carries a note that the tooling landscape has
+changed since it was written, so treat it as a dated post about patterns rather than tools.
+And — this surprised me — **it never uses the phrase "multi-agent" at all.** It is cited
+constantly in multi-agent arguments, and it is not about them. It gives you the vocabulary,
+not the verdict.
+
+---
+
+## 2. The case against, and it is narrower than its title
+
+Cognition's [Don't Build Multi-Agents](https://cognition.com/blog/dont-build-multi-agents)
+(Walden Yan, June 2025) is the strongest statement of the opposing view: "in 2025, running
+multiple agents in collaboration only results in fragile systems."
+
+The argument rests on two principles, stated as such:
+
+> **Principle 1:** Share context, and share full agent traces, not just individual messages.
+>
+> **Principle 2:** Actions carry implicit decisions, and conflicting decisions carry bad
+> results.
+
+The example is a Flappy Bird clone, split into two subtasks: build the scrolling background
+with pipes, and build the bird. The first subagent builds a background that looks like Super
+Mario Bros. The second builds a bird that does not move like the Flappy Bird bird. The final
+agent is left combining two misunderstandings.
+
+The obvious fix — copy the original task into every subagent — gets addressed directly. Real
+conversations are multi-turn, the parent may have made tool calls while decomposing, and any
+of that can change what the task means. Hence Principle 1.
+
+So the post tries a second version where each agent sees the previous agents' full context.
+It is *still* wrong: the bird and the background come out in different visual styles, because
+the subagents acted on "conflicting assumptions not prescribed upfront." Hence Principle 2.
+This second iteration is the part people skip when they cite the post, and it is the real
+argument. Sharing context is not sufficient. The failure is not informational, it is that two
+agents each made a reasonable decision and the decisions disagreed.
+
+What it recommends instead: a "single-threaded linear agent" where context is continuous,
+and for tasks too long for that, a dedicated model that compresses the history into key
+details, events and decisions. It concedes that this is "hard to get right," that Cognition
+fine-tuned a smaller model for it, and that it still hits a limit.
+
+**It also concedes more than its title suggests.** It calls Claude Code's subagents a
+sanctioned pattern — because, as of mid-2025, they never ran in parallel with the main agent
+and were usually confined to answering a well-defined question rather than writing code. The
+benefit named is that the subagent's investigative work stays out of the main agent's
+history. That is a real multi-agent design, endorsed in a post called *Don't Build
+Multi-Agents*, and the thing that makes it acceptable is that **no two agents are making
+decisions that have to agree**.
+
+The author's own framing of the principles is "so rarely worth violating that you should by
+default rule out any agent architectures that don't abide by them." By default. He also says
+"our theories are likely not perfect."
+
+---
+
+## 3. Fourteen ways it breaks, counted
+
+The strongest empirical source is
+[Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657) (Cemri et al., UC
+Berkeley; I read v3, October 2025). The authors hand-annotated 1,642 execution traces across
+seven open-source multi-agent frameworks, developing the taxonomy from a 150-trace set with
+six expert annotators and reporting Cohen's κ = 0.88 in the final agreement rounds. The
+systems they studied failed between 41% and 86.7% of the time.
+
+The result is MAST, fourteen failure modes in three categories:
+
+**System design issues** — disobey task specification (11.8%), disobey role specification
+(1.5%), step repetition (15.7%), loss of conversation history (2.8%), unaware of termination
+conditions (12.4%).
+
+**Inter-agent misalignment** — conversation reset (2.2%), fail to ask for clarification
+(6.8%), task derailment (7.4%), information withholding (0.85%), ignored other agent's input
+(1.9%), reasoning-action mismatch (13.2%).
+
+**Task verification** — premature termination (6.2%), no or incomplete verification (8.2%),
+incorrect verification (9.1%).
+
+Those percentages are the paper's, per failure mode. The paper does not state the denominator
+in the text; they sum to roughly 100%, which suggests shares of all failure labels rather
+than shares of traces, so I would not write "X% of traces" without checking the figure
+yourself.
+
+Three things stand out.
+
+**The most common failure is step repetition**, at 15.7% — an agent redoing work that was
+already done. Then reasoning-action mismatch at 13.2%, where an agent's actions don't follow
+from its own stated reasoning. Neither is exotic. Both are the kind of thing that looks like
+a prompt problem and isn't.
+
+**A whole category is about agents talking to each other**, and on my arithmetic from the
+per-mode numbers it is about a third of all failure labels. That category does not exist in a
+single-agent system. It is the cost of the architecture itself, not of the task.
+
+**Better prompts help, but only somewhat.** The authors improved ChatDev by +9.4% with role
+and workflow fixes, and by +15.6% with an added high-level verification step. Their own
+conclusion on that: "Although first step interventions lead to performance gains, not all
+failure modes are resolved, and task completion rates still remain low." And more pointedly:
+"we conjecture that improvements in the base model capabilities will be insufficient to
+address the full MAST."
+
+That last sentence is the one to sit with. The claim is not that today's models are too weak.
+It is that waiting for better models will not fix this class of problem, because the problem
+is organisational.
+
+The authors are careful: "we do not claim MAST is exhaustive." Their own epigraph, after
+Tolstoy, is better than anything I could write here: *"Successful systems all work alike; each
+failing system has its own problems."*
+
+---
+
+## 4. When it does work, and what actually predicts it
+
+The most recent source is Google's
+[Towards a Science of Scaling Agent Systems](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/)
+(Kim et al., arXiv 2512.08296 — a Google Research, Google DeepMind and MIT collaboration).
+It evaluates **260 configurations**: five architectures (single-agent plus independent,
+decentralised, centralised and hybrid multi-agent), six benchmarks, nine models across
+OpenAI, Google and Anthropic.
+
+The headline result is a genuine split. On **Finance Agent**, a task that decomposes into
+parallel information streams, the centralised architecture scored **+80.8%** over the single
+agent (0.631 against 0.349). On **PlanCraft**, a sequential planning task, *every* multi-agent
+variant was worse: **−39.1%** for hybrid down to **−70.0%** for independent.
+
+The paper's explanation is the single most useful sentence I read in this whole exercise:
+
+> "sequential interdependence, rather than complexity alone, determines coordination
+> viability."
+
+Complexity is not the criterion. Hard tasks do not call for more agents. **Separable** tasks
+do. If step two needs the output of step one, splitting it across agents buys you coordination
+overhead and nothing else — and the paper's trace analysis shows exactly that, with
+centralised teams on PlanCraft inventing redundant subtasks like "research recipe" for a
+lookup that was instantaneous.
+
+Two mechanisms are worth knowing:
+
+**The capability ceiling.** The paper's most robust finding, surviving cluster-robust
+inference and Holm–Bonferroni correction (p = 0.004), is that coordination yields diminishing
+returns once the single-agent baseline is above roughly 45%. The better your single agent
+already is, the less a team adds. That is a direct instruction: measure the single agent
+first.
+
+**The turn tax.** Turn count follows a power law in the number of agents, T = 2.72 ×
+(n+0.5)^1.724, with R² = 0.974. The hybrid architecture takes **6.2× the turns** of a single
+agent — 44.3 against 7.2. Whatever accuracy you buy, you pay for it in latency and tokens on
+that scale.
+
+And the conclusion that should be on a poster:
+
+> "architecture-task alignment, not number of agents, determines collaborative success."
+
+---
+
+## 5. The numbers everyone quotes from that paper are wrong
+
+I went to the primary sources for all four of these because the project I am doing this for
+has a rule about verifying rather than assuming. On the Google paper that rule paid for
+itself, and I think the result is more useful than the summary above.
+
+Here is what is circulating versus what the paper says:
+
+| Circulating | Actually |
+|---|---|
+| 180 configurations | **260.** The 180 is a four-benchmark subset with full cost tracking |
+| Four benchmarks | **Six** |
+| "+81% on Finance-Agent" | **+80.8%**, and that is the *centralised* architecture specifically |
+| "−70% on PlanCraft" | That is the **independent** architecture, the worst one. The multi-agent range is −39.1% to −70.0% |
+| Gemini-2.0 Flash peaks at 3 agents | **Not in the paper.** The paper says Flash shows "a clear optimum at 7 agents" |
+| Gemini-2.5 Pro scales to 5 | Misreads a *diminishing returns beyond 5* statement. The paper gives **no numeric optimum for Pro** |
+| "87% accuracy on unseen tasks" | 87% **architecture-selection** accuracy on held-out *configurations* — against 20% random and 54% capability-only. Not performance prediction, not unseen tasks |
+| R² = 0.513 | **Not in the paper.** It reports cross-validated R² of 0.373 and 0.413 |
+| A Google Research study | Google Research, **Google DeepMind and MIT** |
+
+Note the shape of the common error. The headline "+81% versus −70%" quietly compares the
+*best* architecture on one benchmark against the *worst* architecture on another. Both numbers
+are real. Putting them side by side exaggerates the effect, and the paper itself gives the
+PlanCraft range as −39.1% to −70.0%.
+
+A caution on agent counts even from the primary source: the 7-agent optimum comes from a sweep
+over n ∈ {1, 3, 5, 7, 9} on two Gemini models only, which the authors describe as a
+"preliminary exploration." Seven is the best of three tested points above 3, not a located
+optimum. And Section 4.4 of the same paper says per-agent reasoning becomes "prohibitively
+thin beyond 3–4 agents" under fixed budgets, which sits in open tension with the Flash result.
+The paper does not reconcile them. The caption's own hedge is the safe thing to quote: "the
+optimal number of agents depends on both model capacity and coordination strategy."
+
+There is no universal optimal N, and anyone who tells you there is has read a summary.
+
+---
+
+## 6. What these four actually agree on
+
+Strip the rhetoric and the four sources converge on something fairly specific.
+
+1. **Default to the simplest thing.** Anthropic says it outright; Cognition's single-threaded
+   agent is the same advice with a stronger prior; Google's capability-ceiling result makes it
+   quantitative.
+
+2. **Measure the single agent first.** Google gives the threshold — coordination's returns
+   diminish above a ~45% single-agent baseline. You cannot know which side of that you are on
+   without running the single agent.
+
+3. **Split on separability, not difficulty.** Sequential interdependence is the discriminator.
+   Cognition's Flappy Bird failure is this exact point told as a story: the bird and the
+   background were *not* independent, because they shared an unstated decision about visual
+   style.
+
+4. **Coordination is a cost, not a free bonus.** 6.2× the turns for hybrid. A third of
+   MAST's failure labels in a category that does not exist for a single agent.
+
+5. **Shared context is necessary and not sufficient.** Cognition's second iteration shows it;
+   MAST's inter-agent misalignment category measures it at scale.
+
+Where they genuinely differ is only on how strong the prior should be. Cognition says rule
+these architectures out by default. Google says pick the architecture to match the task, and
+shows a case where multi-agent wins by 80%. Both can be right: Finance Agent is a
+parallel-information task where agents need not agree about anything, which is exactly the
+shape Cognition's principles permit.
+
+---
+
+## 7. What I am doing with this
+
+The project this comes from compares five architectures — a conventional NLU pipeline (V0), a
+single agent with tools (V1), and three multi-agent designs — on voice-driven shoe search over
+a 50,066-item catalogue, with a simulated shopper from a different model family pursuing a
+hidden target.
+
+I have one real number so far, and it is the one the literature says to get first: **the
+single agent against the pipeline.** Over 120 sessions on 20 held-back targets, three seeds
+each:
+
+- The agent finds a satisfying shoe in the top 5 in **96.7%** of sessions against the
+  pipeline's **80.0%**. Paired on the same target and seed, the agent wins 10 and loses 0.
+- It costs **24.5 ms versus 2,662 ms** to first result. About 109×.
+
+So for my task the single agent is better and two orders of magnitude slower, and the
+pipeline's baseline sits well above Google's ~45% threshold — which predicts that adding
+agents will not help me much. I will find out, because the whole point is to test it rather
+than cite it.
+
+The multi-agent variants are next. I will report what happens, including if it is nothing.
+
+One last thing I did not expect to learn from this reading. The most valuable half-hour was
+not any of the four papers. It was checking the numbers that everybody repeats about the
+newest one, and finding that eight of them were wrong. If you are about to make an
+architecture decision on the strength of a statistic you read in a summary, go and read the
+paper. It took me twenty minutes and changed what the evidence says.
+
+---
+
+**Sources**
+
+- Erik S. and Barry Zhang, [Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents), Anthropic, December 2024
+- Walden Yan, [Don't Build Multi-Agents](https://cognition.com/blog/dont-build-multi-agents), Cognition, June 2025
+- Cemri et al., [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657), UC Berkeley, arXiv:2503.13657 (v3, October 2025); [project page](https://sky.cs.berkeley.edu/project/mast/)
+- Kim et al., [Towards a Science of Scaling Agent Systems](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/), Google Research / Google DeepMind / MIT, arXiv:2512.08296
