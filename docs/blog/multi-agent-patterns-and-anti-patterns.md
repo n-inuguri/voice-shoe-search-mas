@@ -249,8 +249,9 @@ the rig to produce my own, and it is the part of this post I would most like som
 away.
 
 Every source above compares architectures. None of them can tell you whether *your*
-comparison is sound. Mine was not, four times, and each fault would have produced a
-confident, publishable, wrong answer about whether agents help.
+comparison is sound. Mine was not, seven times in one milestone, and each fault would have
+produced a confident, publishable, wrong answer about whether agents help. Here are the ones
+that generalise.
 
 **The measurement apparatus was billed to the thing being measured.** My simulated shopper is
 an LLM; it takes about a second to decide what to say next. That second happens inside the
@@ -279,8 +280,46 @@ three runs per target. At temperature zero, with the same prompt, those three ar
 byte-identical, the spread across them is zero, and every confidence interval collapses to a
 point. I nearly shipped intervals of width zero and called it precision.
 
-There is a fifth, and it is the one that worries me most, because it is not mine. The
-baseline had a real defect, and I only found it because the simulated shopper started
+**The simulated user stopped pursuing the thing it was given.** This is the one I would warn
+hardest about, because it is the only fault on this list that makes every dashboard metric
+*improve*. Hunting for a lighter simulated shopper, I tried a well-regarded 7B model. On
+everything cheap to measure it beat the 11B model it was meant to replace: no unparseable
+replies, no false acceptances, a third of the latency, and — unlike the previous candidate,
+which shopped for Air Max and Stan Smiths — it invented no products whatsoever. Every
+sentence it spoke was grounded in real attributes.
+
+Then I read the transcripts. In **40% of turns it asked for a feature its own hidden target
+did not have**, against 2.1% for the model it was replacing. All four probe sessions
+converged on asking for a zipper regardless of what they had been given, including one whose
+target was a *pull-on* boot: "I think I might need something with a zipper instead."
+
+Think about what that does. The ground truth is the target; the metric asks whether the
+system found something matching it. A simulated user that drifts off its target is marking
+the system wrong for returning exactly the shoe it was asked for. The success rate falls, the
+architecture looks worse, and nothing in the aggregates even hints at why — parse rate,
+false-accept rate, latency and token cost all moved the *right* way. Hallucinating a brand is
+loud and self-reporting: the session abandons, the number goes to zero, you investigate.
+Hallucinating a *constraint* is silent, and it corrupts the ground truth rather than the
+measurement, which no amount of instrumentation will catch. If your evaluation depends on a
+model playing a user, read what it actually said, every time you change the model.
+
+**Declaring a bar is not enforcing one.** Choosing a small model for one role, I wrote three
+pass criteria into the experiment before running it — a latency ceiling, zero invented
+specifics, and one sentence per reply — and then implemented two. A candidate duly passed
+while repeating itself verbatim in every single reply. The printout had been showing me that
+for two runs. An unenforced criterion is a comment.
+
+**And the harness can be reading the wrong text entirely.** The same experiment scored one
+candidate at 62 seconds, two fabrications and six over-long replies. All of it was mine: that
+model reasons before answering, its prompt template opens the reasoning block, so the reply
+came back carrying only a *closing* tag — and my stripper matched an opening tag or a matched
+pair, never a close without an open. I had been scoring the model's private deliberation as
+its public answer. With the bug fixed it was the best-behaved candidate of the three, and
+still disqualified for being slow. Two opposite conclusions from one run, and the difference
+was six lines of regex in the apparatus.
+
+There is one more, and it is the one that worries me most, because it is not in the harness
+at all. The baseline had a real defect, and I only found it because the simulated shopper started
 talking like a person. Told "I'm looking for men's shoes, **not** women's", the pipeline
 extracted *women's* — the precise opposite of the request. It had no notion of polarity at
 all, and because its slots hold one value each, the rejected word did not add noise, it
@@ -295,10 +334,12 @@ a fifth — so a fifth of my headline number was never about the agent at all. T
 happened to me once before on this project: an earlier baseline bug, once fixed, improved its
 score by **5.8×**, and everything measured against it until then was worthless.
 
-None of these are exotic. Three of the four are in the measurement code, not the system, and
-all four were found by running something and reading the output rather than by thinking
-harder. If you are about to decide whether multi-agent is worth it, budget as much
-scepticism for your harness as for the architectures.
+None of these are exotic. Six of the seven are in the measurement code rather than the system,
+and every one was found by running something and reading its output — not by thinking harder,
+and in four cases not by looking at the aggregates either, which is the part I did not expect.
+Three of them were only visible in transcripts and printed replies. If you are about to decide
+whether multi-agent is worth it, budget as much scepticism for your harness as for the
+architectures, and spend some of it reading raw output rather than summaries of it.
 
 ---
 
@@ -341,8 +382,8 @@ cannot know which side of that line you are on without running the single agent.
 the number I took first, before writing a line of multi-agent code.
 
 On my task — voice-driven search over 50,066 shoes, a simulated shopper from a different
-model family pursuing a hidden target, 120 sessions over 20 held-back targets at three seeds
-each — the single agent finds an acceptable shoe in the top five in **96.7%** of sessions
+model family pursuing a target it is never shown, 120 sessions over 20 development targets at
+three seeds each, with 40 more held out and untouched — the single agent finds an acceptable shoe in the top five in **96.7%** of sessions
 against the conventional pipeline's **83.3%**, winning 8 paired comparisons and losing none.
 It costs **2,662 ms against 35.5 ms** to first result, about 75×.
 
@@ -365,8 +406,9 @@ and I will report what happens, including if it is nothing.
 One last thing I did not expect to learn. The most valuable half-hour here was not any of the
 four papers. It was checking the numbers everybody repeats about the newest one, and finding
 that eight of them were wrong — then turning the same scepticism on my own harness and
-finding four more. If you are about to make an architecture decision on the strength of a
-statistic, go and read the paper. Then go and read your own evaluation code.
+finding seven more. If you are about to make an architecture decision on the strength of a
+statistic, go and read the paper. Then go and read your own evaluation code, and the raw
+output it is summarising.
 
 ---
 
