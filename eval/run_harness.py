@@ -305,11 +305,29 @@ def main(argv: list[str] | None = None) -> int:
     if {"V1", "V2"} & set(names) and args.agent_backend == "fake":
         caveats.append("the agents run on the fake LLM, so no comparison here is about agents")
     if "V2" in names:
-        caveats.append(
-            "V2's two halves are launched concurrently but Ollama serves one request at\n"
-            "      a time, so its time to *results* is talker plus reasoner rather than the\n"
-            "      maximum of the two -- pessimistic against any parallel deployment"
-        )
+        # Derived, never asserted. This caveat used to state flatly that Ollama
+        # serves one request at a time, so V2's results arrive at talker *plus*
+        # reasoner -- and it printed that beside a measured 1.63x concurrency in
+        # the same run. A caveat that contradicts the run it travels with is
+        # worse than none, because it is quotable.
+        v2_rollups = [
+            t.rollup()
+            for t in traces
+            if t.spans and t.spans[0].attributes.get("session.architecture") == "V2"
+        ]
+        ratio = statistics.median(r["model_concurrency"] for r in v2_rollups) if v2_rollups else 0.0
+        if ratio > 1.05:
+            caveats.append(
+                f"V2's two halves did overlap -- {ratio:.2f}x concurrency measured -- so its\n"
+                "      time to results is better than talker plus reasoner, but the two models\n"
+                "      still contend for one GPU, so neither runs at its standalone speed"
+            )
+        else:
+            caveats.append(
+                f"V2's two halves were launched concurrently and did NOT overlap ({ratio:.2f}x\n"
+                "      measured), so its time to results is talker plus reasoner -- the fan-out\n"
+                "      is notional here however concurrent the code"
+            )
     caveats.append(f"success means the target entered the top k at any turn, max {MAX_TURNS} turns")
 
     print("\n  Caveats, which travel with these numbers:")

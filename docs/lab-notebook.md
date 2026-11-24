@@ -12,6 +12,60 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-24: V2 ties V1 on all 60 sessions, and does not deliver its own premise
+- Question: does a talker-reasoner split buy anything over a single agent? (V2's first real
+  measurement; it had 4 smoke sessions and no metrics, which breaks the eval-first rule.)
+- Setup: V2, `--agent-backend ollama`, LLM shopper, dev split, 20 targets x 3 seeds = 60
+  sessions, 421 turns. Talker `qwen3:1.7b`, reasoner `qwen3:8b`, shopper
+  `llama3.2-vision:11b`. `eval/runs/pilot-dev-v2.json`, paired on (target, seed) against
+  `eval/runs/pilot-dev-negation-fixed.json`. Commit ba65a5c.
+- Result:
+
+  | | V0 | V1 | V2 |
+  | --- | --- | --- | --- |
+  | satisfied@1 | 0.467 | 0.733 | **0.733** |
+  | satisfied@5 | 0.833 | 0.967 | **0.967** |
+  | model calls / session | 0 | 14.0 | 14.0 |
+  | tokens / session | 0 | 3,695 | 3,611 |
+  | abandoned | 20% | 25% | 25% |
+
+  - **Paired, V2 vs V1: 0 wins, 0 losses, 60 ties — at k=1 and at k=5.** Not approximately
+    equal. Equal.
+  - **The result sequences are identical in 60 of 60 sessions, and so are the shopper's
+    utterances.** V2 really ran its talker (421 `v2_talk` calls) and really spoke different
+    words — V1 describes results it has seen, V2 restates the request before searching — but
+    the *retrieval* decisions its reasoner made were V1's, every turn, every session. The
+    shopper therefore saw the same shoes and said the same things, and the sessions are the
+    same session twice.
+  - Against the baseline V2 wins as V1 does: paired 8-0 at k=5, 19-3 at k=1.
+  - **The premise fails: the speak-before-show gap is a median of 1 ms**, mean 22 ms,
+    quartiles 1/1/2, with **87% of turns (368/421) under 20 ms**. The earlier 149 ms read
+    came from a 16-turn smoke run.
+  - **And the fan-out is not the reason. Concurrency measured 1.75x** (25,386 ms of model
+    work in 14,309 ms elapsed), so the two halves genuinely overlapped. The talker simply
+    takes ~1,700 ms in-graph against **211 ms standalone** — about an eighth of its own
+    speed — because two models sharing one GPU each get a slice of it.
+- What it means: **two findings, and the second is the one worth publishing.**
+  1. **A talker-reasoner split cannot change accuracy, by construction.** The talker never
+     touches retrieval, so V2 is V1 plus a second voice. This is Google's capability-ceiling
+     prediction in its sharpest possible form: not "adding agents buys little" but, on this
+     task, *exactly nothing* — 60 ties out of 60. Blog 1 predicted this before V2 was
+     measured; it is now measured.
+  2. **A fan-out can be genuinely concurrent and still deliver no earlier word, because
+     concurrency is not parallelism when one GPU is shared.** 1.75x overlap and a 1 ms gap
+     are not a contradiction: the talker's 211 ms becomes 1,700 ms precisely *because* the
+     reasoner is running alongside it. The speed-up the second agent exists to provide is
+     eaten by the contention the second agent creates. **On this hardware the architecture
+     cannot win**; on separate devices or a hosted endpoint the same code would show a ~1 s
+     gap. That is a hardware claim masquerading as an architecture claim, which is exactly
+     the kind of thing the multi-agent literature quotes without stating its substrate.
+- Caveats: the 7.8 GB shopper is resident throughout, which D32 showed collapses this gap;
+  this run cannot separate GPU contention from apparatus memory pressure. **Next: the same
+  60 sessions with the scripted shopper**, which loads no model at all — if the gap stays
+  near zero the cause is contention between the two halves, and if it opens up the apparatus
+  was the problem. That is the measurement that decides whether V2 is worth keeping as
+  specified, and it is cheap.
+
 ## 2026-11-23: the shopper that invented no products and moved the goalposts instead
 - Question: `mistral:7b` is Apache-2.0 and 3.7 GB lighter than the vision shopper, and a
   genuinely different family. Can it be the simulated shopper? (The reversal D32 named.)
