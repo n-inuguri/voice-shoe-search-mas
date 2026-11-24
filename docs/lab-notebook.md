@@ -65,6 +65,44 @@ Entry template:
   near zero the cause is contention between the two halves, and if it opens up the apparatus
   was the problem. That is the measurement that decides whether V2 is worth keeping as
   specified, and it is cheap.
+- **Ran the control the same day, and finding (2) above does not survive it. See the next
+  entry. Finding (1), the 60-of-60 accuracy tie, is unaffected and stands.**
+
+## 2026-11-24: the control, and the eighth measurement fault — it was the apparatus again
+- Question: is V2's 1 ms speak-before-show gap caused by its two halves contending for one
+  GPU, or by the 7.8 GB simulated shopper resident beside them?
+- Setup: the same 60 sessions, same targets, same seeds, `--shopper scripted` — which loads
+  no model at all. Everything else unchanged. `eval/runs/pilot-dev-v2-scripted.json`,
+  commit 7906415.
+- Result: **the apparatus, decisively.**
+
+  | | gap median | mean | IQR | turns under 20 ms | concurrency |
+  | --- | --- | --- | --- | --- | --- |
+  | LLM shopper resident (7.8 GB) | **0.8 ms** | 22.3 ms | 0.6–1.5 | 368/421 (87%) | 1.75x |
+  | scripted shopper, no model | **334.9 ms** | 356.2 ms | 283–378 | **0/177 (0%)** | 1.71x |
+
+  Concurrency is the same to within noise, so the fan-out behaved identically in both runs.
+  The only difference was 7.8 GB of measuring equipment sitting in memory beside a 5.2 GB
+  reasoner and a 1.4 GB talker on a 24 GB machine.
+- What it means: **V2's premise holds. It speaks about a third of a second before it shows,
+  on every single turn** — not a median trend with a tail of failures, but 177 of 177.
+  - **The reading I recorded an hour earlier is withdrawn.** I wrote that the fan-out was
+    genuinely concurrent yet delivered no earlier word, called it "a hardware result wearing
+    an architecture result's clothes", and committed it. It was neither: it was the harness.
+    A deployed system contains no simulated shopper, so **335 ms is the honest number and
+    1 ms was an artefact of measuring.**
+  - The uncomfortable part is that **D32 had already found and named this exact effect** —
+    "the apparatus being resident collapses V2's hearing-before-seeing gap" — and it still
+    caught me, because this time it arrived as a confident architecture conclusion with a
+    measured concurrency ratio attached. A number beside a claim makes the claim feel
+    checked. The control was listed as the next step and should have run *before* the
+    conclusion was written, not after.
+  - Methodological rule this earns: **the apparatus must be absent from the measurement it
+    distorts.** Accuracy comes from the LLM-shopper run, because a realistic shopper is what
+    makes accuracy meaningful; latency comes from the scripted run, because the realistic
+    shopper is what makes latency meaningless. Neither run can report both.
+  - Eighth measurement fault of M2, and the first where the faulty reading had already been
+    committed and reported before the control ran.
 
 ## 2026-11-23: the shopper that invented no products and moved the goalposts instead
 - Question: `mistral:7b` is Apache-2.0 and 3.7 GB lighter than the vision shopper, and a
