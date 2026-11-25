@@ -62,6 +62,10 @@ from shoesearch.tracing import Tracer
 
 WEB_ROOT = Path(__file__).resolve().parents[3] / "web"
 
+#: Every architecture the UI can serve. The harness uses upper case ("V0") and
+#: this uses lower; they are the same set and both are checked against it.
+VARIANTS = ("v0", "v1", "v2", "v3")
+
 #: How long a synthesised clip stays fetchable. The browser asks for it
 #: immediately after the event that announces it, so this only has to outlive
 #: one round trip; it exists to stop a long session growing without bound.
@@ -232,6 +236,8 @@ def build_live(
     from shoesearch.agents.tools import CatalogueTools
     from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary
     from shoesearch.agents.v1_agent import V1Agent
+    from shoesearch.agents.v2_talker_reasoner import V2TalkerReasoner
+    from shoesearch.agents.v3_specialist_team import V3SpecialistTeam
     from shoesearch.llm.ollama import OllamaBackend
     from shoesearch.llm.router import ModelRouter
     from shoesearch.retrieval.embed import default_image_root
@@ -241,17 +247,40 @@ def build_live(
 
     config = config or load_config()
     tracer = tracer or NullTracer()
+    if variant not in VARIANTS:
+        # Checked before the index and the encoder load, so a typo costs a
+        # message rather than six seconds and then a message.
+        raise KeyError(f"unknown variant {variant!r}; have {sorted(VARIANTS)}")
     if model_key not in config.embedding.models:
         raise KeyError(f"unknown model {model_key!r}; have {sorted(config.embedding.models)}")
     tools = CatalogueTools.for_model(config, config.embedding.models[model_key], tracer=tracer)
 
     backend = OllamaBackend(config.llm.model, host=config.llm.host)
-    router = ModelRouter({"agent": backend}, default="agent", tracer=tracer)
+    talker: Any = None
+    roles: dict[str, Any] = {"agent": backend}
+    if variant in {"v2", "v3"}:
+        # The one role that is a different, smaller model (D33). Every other
+        # role shares the thinker: the comparison is between topologies, so
+        # per-role model choices would confound the team with its models.
+        talker = OllamaBackend(config.llm.talker_model, host=config.llm.host)
+        roles["talker"] = talker
+    if variant == "v2":
+        roles["reasoner"] = backend
+    if variant == "v3":
+        roles.update(dict.fromkeys(("intent", "preference", "retrieval", "critic"), backend))
+    router = ModelRouter(roles, default="agent", tracer=tracer)
 
+    architecture: Architecture
     if variant == "v0":
-        architecture: Architecture = V0Pipeline(tools, Vocabulary.from_catalogue(config))
-    else:
+        architecture = V0Pipeline(tools, Vocabulary.from_catalogue(config))
+    elif variant == "v1":
         architecture = V1Agent(tools, router)
+    elif variant == "v2":
+        architecture = V2TalkerReasoner(tools, router)
+    elif variant == "v3":
+        architecture = V3SpecialistTeam(tools, router)
+    else:  # pragma: no cover - VARIANTS is checked above
+        raise KeyError(f"unknown variant {variant!r}; have {sorted(VARIANTS)}")
 
     live = Live(
         config=config,
@@ -276,6 +305,14 @@ def build_live(
                 live.warmed["llm"] = backend.warm()
             except Exception:  # noqa: BLE001 - reported by /api/health instead
                 live.warmed["llm"] = -1.0
+        if talker is not None:
+            # A second model is a second cold start. Unwarmed, it lands in the
+            # first turn as ~1 s of "slow talker" -- and the talker exists to
+            # be the fast half, so that reads as the architecture failing.
+            try:
+                live.warmed["talker"] = talker.warm()
+            except Exception:  # noqa: BLE001
+                live.warmed["talker"] = -1.0
         # The LangGraph import is a cold start like any other: ~800 ms, and it
         # landed inside the first turn until it was given a name here.
         if hasattr(live.architecture, "warm"):

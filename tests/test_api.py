@@ -243,3 +243,16 @@ def test_stored_audio_is_evicted_rather_than_growing_without_bound() -> None:
     assert len(live.audio) == AUDIO_TTL_TURNS
     assert ids[-1] in live.audio
     assert ids[0] not in live.audio
+
+
+def test_an_unknown_variant_fails_before_anything_expensive_loads() -> None:
+    """``build_live`` loads an index and a CLIP encoder, about six seconds of
+    work. A typo in the variant should cost a message, not six seconds and
+    then a message -- and the check also keeps the UI's variant list and the
+    architectures it can actually construct from drifting apart."""
+    from shoesearch.api.app import VARIANTS, build_live
+
+    with pytest.raises(KeyError, match="unknown variant"):
+        build_live(variant="v9", warm=False)
+
+    assert VARIANTS == ("v0", "v1", "v2", "v3")
