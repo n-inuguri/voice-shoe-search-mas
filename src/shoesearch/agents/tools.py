@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from shoesearch.config import Config, ModelSpec
+from shoesearch.retrieval.compose import ComposedQuery, ComposedSearcher
 from shoesearch.retrieval.search import (
     ImageIndex,
     SearchResult,
@@ -32,6 +33,19 @@ class SearchTools(Protocol):
         """Image to image."""
         ...
 
+    def search_composed(
+        self, item_id: str, feedback: str, top_k: int = 10, exclude: Sequence[str] = ()
+    ) -> SearchResult:
+        """One shown shoe, changed as the shopper asked (S1, D5).
+
+        The strategy M1 measured as roughly doubling both baselines, and the
+        reason the project calls refinement the mechanism rather than a
+        feature. It had no caller outside the alpha sweep until V3: every
+        architecture up to V2 refines by running another text search, which
+        throws away the shoe the shopper was reacting *to*.
+        """
+        ...
+
     def get_item_details(self, item_ids: Sequence[str]) -> dict[str, dict]:
         """Ground-truth attributes. Read only: the critic uses this."""
         ...
@@ -46,10 +60,14 @@ class CatalogueTools:
         searcher: TextToImageSearcher,
         config: Config,
         tracer: Tracer | None = None,
+        composed: ComposedSearcher | None = None,
     ) -> None:
         self.index = index
         self.searcher = searcher
         self.config = config
+        #: S1 over the same index. Built on first use, because tests construct
+        #: these tools with no searcher at all to check tracing in isolation.
+        self._composed = composed
         #: One span per tool call (D10). Retrieval is sub-millisecond, so
         #: these spans mostly serve to prove it is not the slow part.
         self.tracer: Tracer = tracer or NullTracer()
@@ -82,8 +100,23 @@ class CatalogueTools:
             **{"encoder.model": self.searcher.spec.label, "encoder.was_warm": self.is_warm},
         ) as span:
             elapsed = self.searcher.warm()
+            # One text encoder, not two. ``ComposedSearcher`` loads its own
+            # lazily, and its docstring warns that warming a searcher does not
+            # warm a composed searcher built beside it. Two CLIP encoders in
+            # one process would mean paying the ~5.9 s load twice and holding
+            # both resident -- and the second load would land inside whichever
+            # turn first chose S1, which is the cold start this project has
+            # already moved out of a turn three times.
+            self.composed.__dict__["encoder"] = self.searcher.encoder
             span.set(**{"encoder.warm_s": elapsed})
             return elapsed
+
+    @property
+    def composed(self) -> ComposedSearcher:
+        """S1, sharing this index and (after ``warm()``) its text encoder."""
+        if self._composed is None:
+            self._composed = ComposedSearcher(self.index, self.searcher.spec, self.config)
+        return self._composed
 
     @property
     def is_warm(self) -> bool:
@@ -100,6 +133,22 @@ class CatalogueTools:
             "tool.search_similar", SpanKind.TOOL, **{"tool.top_k": top_k}
         ) as span:
             result = self.index.search_similar(item_id, top_k=top_k)
+            span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
+            return result
+
+    def search_composed(
+        self, item_id: str, feedback: str, top_k: int = 10, exclude: Sequence[str] = ()
+    ) -> SearchResult:
+        with self.tracer.span(
+            "tool.search_composed",
+            SpanKind.TOOL,
+            **{"tool.top_k": top_k, "tool.alpha": self.composed.alpha},
+        ) as span:
+            result = self.composed.search(
+                ComposedQuery(base_item_id=item_id, feedback=feedback),
+                top_k=top_k,
+                exclude=exclude,
+            )
             span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
             return result
 

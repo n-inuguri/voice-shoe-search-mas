@@ -204,6 +204,50 @@ def make_tools(tracer: Tracer) -> tuple[CatalogueTools, CountingEncoder]:
     return tools, encoder
 
 
+def test_warming_the_tools_leaves_one_encoder_not_two() -> None:
+    """The counterpart to the independence test above, at the tools level.
+
+    Both searchers cache their own encoder lazily, and V3 is the first
+    architecture to call both. Left alone that means paying the ~5.9 s CLIP
+    load twice, holding two copies resident, and -- worst of the three -- the
+    second load landing inside whichever turn first chose S1. So ``warm()``
+    hands the composed searcher the encoder it just built.
+    """
+    tools, encoder = make_tools(Tracer())
+    assert tools.composed.is_warm is False, "lazy until something asks"
+
+    tools.warm()
+
+    assert tools.composed.is_warm is True, "S1 would have loaded CLIP inside a turn"
+    assert tools.composed.encoder is tools.searcher.encoder is encoder
+
+
+def test_composed_search_goes_through_the_tools_and_is_traced() -> None:
+    """S1 had no caller outside the alpha sweep until V3.
+
+    M1 measured it as roughly doubling both baselines, which is why the
+    project calls refinement the mechanism rather than a feature -- and no
+    architecture could reach it. The base item is excluded, so a strategy that
+    ignored the feedback could not score by returning the shoe it started
+    from.
+    """
+    tracer = Tracer()
+    tools, _ = make_tools(tracer)
+    tools.warm()
+
+    result = tools.search_composed("item-003", "in suede", top_k=5)
+
+    assert len(result) == 5
+    assert "item-003" not in [hit.item_id for hit in result.hits], "the base item came back"
+    assert result.strategy == "s1_composition"
+
+    spans = [s for s in tracer.spans if s.name == "tool.search_composed"]
+    assert len(spans) == 1
+    assert spans[0].kind is SpanKind.TOOL
+    assert spans[0].attributes["tool.strategy"] == "s1_composition"
+    assert spans[0].attributes["tool.alpha"] == tools.composed.alpha
+
+
 def test_warming_emits_a_span_so_the_cost_is_visible_not_merely_absent() -> None:
     """A trace must *show* the load moved to startup.
 
