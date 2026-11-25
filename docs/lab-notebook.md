@@ -12,6 +12,64 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-25: the retry-base fix lands — V3 catches up to the single agent and still does not beat it
+- Question: D37 predicted that stopping the retrieval agent composing from the shoe the critic
+  just rejected would move the hard band. Does it, and does it change the verdict on H4?
+- Setup: identical to the run below except for commit cb6f08d, which adds `_base_item()` (skip
+  any rejected shoe when choosing a composition base, fall back to an unrejected shown item,
+  then to a fresh text search) and tells the retrieval agent what has been rejected. V3, five
+  roles, `qwen3:8b` x4 + `qwen3:1.7b` talker, `--agent-backend ollama`, LLM shopper, dev split,
+  20 targets x 3 seeds = 60 sessions, 432 turns. `eval/runs/pilot-dev-v3-fixed.json`, paired on
+  (target, seed) against V0, V1, V2 **and the broken V3**, which makes the fix's effect measured
+  rather than inferred.
+- Result: **the fix did exactly what D37 said it would, and the verdict on H4 does not change.**
+
+  | | V0 | V1 | V2 | V3 broken | **V3 fixed** |
+  | --- | --- | --- | --- | --- | --- |
+  | satisfied@1 | 0.467 | 0.733 | 0.733 | 0.633 | **0.683** |
+  | satisfied@5 | 0.833 | 0.967 | 0.967 | 0.917 | **0.967** |
+  | model calls / session | 0 | 14.0 | 14.0 | 45.2 | **43.7** |
+  | tokens / session | 0 | 3,695 | 3,611 | 14,698 | **14,534** |
+
+  95% percentile-bootstrap CIs (2000 resamples, seed 17): V3 fixed satisfied@1
+  [0.567, 0.800], satisfied@5 [0.917, 1.000].
+  - **Paired against the broken V3: k=5 — fixed wins 3, broken wins 0, tied 57** (sign test
+    p=0.25). Those three are exactly the three hard-band sessions the earlier run lost.
+  - **satisfied@5 by band: hard goes 0.762 -> 0.905**, which is V1's number to three decimals.
+    Easy and medium were already 1.000 for V1, V2 and V3 alike.
+  - **Paired against V1: k=5 — 0 wins, 0 losses, tied on all 60.** k=1 — V3 wins 5, V1 wins 8
+    (p=0.58). The k=1 gap is no longer distinguishable from noise, and it is no longer a
+    deficit anyone should read as a result either way.
+  - Paired against V0: k=5 8-0 (p=0.0078), k=1 18-5 (p=0.011). V3 clears the keyword baseline
+    decisively, the same margin V1 clears it by.
+  - satisfied@1 by band moves in two directions: **hard 0.333 -> 0.476** (V1 0.429, so V3 is
+    nominally ahead by one session), **medium 0.833 -> 0.944** (V1 1.000), but **easy
+    0.762 -> 0.667** (V1 0.810). Net 6 wins to 3 against the broken run. The easy-band
+    regression is 2 sessions on n=21 and I am not reading a mechanism into it.
+  - **The composition rate is unchanged: 367 of 432 turns, 85%, against 378 of 440, 86%.** The
+    fix did not make V3 compose less. It changed *what it composes from* on the retry path
+    only, which is the narrowest possible version of the change and the right one.
+- What it means: **the first V3 was broken, and a fixed V3 ties the single agent at 3.1x the
+  calls and 3.9x the tokens.** D37 wrote the reading in advance for precisely this outcome, so
+  it holds without reinterpretation: the fix is a correctness fix on the D31 precedent, not
+  tuning to win, and catching up is not earning your place. H4 — that a specialist team helps
+  most where satisfying shoes are scarce — stays **refuted on the dev split**: V3 does not beat
+  V1 on any band at k=5, and the one place it is nominally ahead (hard, k=1) is a single
+  session.
+  - The error-propagation finding below survives intact and is in fact sharpened. 85% of turns
+    still compose, so V3 still refines within whatever neighbourhood turn 1 found; the fix only
+    stops the *critic's* rejection being ignored. What it tells us is that three sessions'
+    worth of V3's deficit was one bug, and the rest of the gap is the architecture.
+  - Both V3 numbers stay on the record. The broken one is the honest first measurement and the
+    fixed one is what the architecture does when it works; reporting only the second would hide
+    that a five-role team has five places for a defect like this to live, and that it took a
+    pilot plus a span attribute that did not exist to find one of them.
+- Next step: the **ablation** — which of the five roles does the work. D36 and D37 both point at
+  it, and it is now the only question left that could change what V3 means. A V3 latency run
+  with the scripted shopper is also still owed; this run cannot report latency, because the
+  machine thermally throttled and slept during the run below and these two runs must stay
+  comparable.
+
 ## 2026-11-25: V3 is worse than the single agent, at 3.2x the calls — and worse where it was supposed to help
 - Question: does a specialist team beat a single agent? It is the first variant whose agents
   reach the retrieval decision, and the first that can use S1 composition at all.
