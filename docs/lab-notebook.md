@@ -12,7 +12,8 @@ Entry template:
 - What it means / next step:
 ```
 
-## 2026-11-25: V3 ablation — what each lesion will mean, written before the numbers
+## 2026-11-25/26: V3 ablation — the critic does the work, the intent agent is dead weight,
+and my pre-registered prediction about composition was wrong
 - **This entry was committed while the run was still going**, deliberately. The V3 result
   below held up under a fix that moved it because D37 fixed the reading in advance; the same
   discipline is cheap here and this milestone has eight measurement faults arguing for it.
@@ -82,7 +83,66 @@ Entry template:
   now restartable, skipping any lesion whose output file already exists, and the remaining
   four relaunched at 21:58. Ninth apparatus fault of the milestone, and the second this week
   in the *reporting* of a run rather than in the run.
-- Remaining: retrieval, critic, preference, intent -- in that order, ~77 min each.
+- **Result, all five lesions, 60 sessions each (finished 03:00 on 2026-11-26):**
+
+  | | satisfied@1 | satisfied@5 | vs full V3 @5 | calls | tokens |
+  | --- | --- | --- | --- | --- | --- |
+  | V1 (single agent) | 0.733 | 0.967 | — | 14.0 | 3,695 |
+  | **full V3** | 0.683 | 0.967 | reference | 43.7 | 14,534 |
+  | `no-talker` | 0.683 | 0.967 | 0-0 | 36.5 | 13,005 |
+  | `no-intent` | **0.733** | 0.967 | 0-0 | 36.4 | 11,943 |
+  | `no-preference` | 0.600 | 0.917 | 0-3, p=0.25 | 31.9 | 10,517 |
+  | `no-retrieval` | 0.600 | 0.933 | 2-4, p=0.69 | 36.5 | 11,046 |
+  | `no-critic` | 0.633 | **0.867** | **0-6, p=0.031** | 28.1 | 8,139 |
+
+- **The answer to "which role does the work" is: the critic, and only the critic.**
+  `no-critic` is the one lesion with a significant paired result — 0 wins to 6 at k=5
+  (p=0.031) — the largest point estimate (-0.100), and the only one that also loses to V1
+  significantly (0-6, p=0.031). Its loss concentrates where it should: 0-4 on the hard band,
+  0-2 on easy, **0-0 on medium**. The role I flagged in the module docstring as "the
+  error-amplification risk, in one place" is the one role that pays for itself.
+- **My pre-registered prediction about `no-retrieval` was wrong, and that is the most useful
+  result here.** I predicted it would tie or beat full V3, on the theory that composing from a
+  *retrieved* base is a liability. It **lost**: 2-4 at k=5, 10-15 at k=1, and 0.810 against
+  0.905 on the hard band. Not significant (p=0.69), so the honest statement is **no evidence
+  that composition-in-situ is a liability, and the point estimate runs the other way.** Which
+  means the hard-band deficit in the first V3 run was the retry-base bug (D37) and *not*
+  composition inheriting its base's errors — the fix, not the strategy, was the whole story.
+  I had the right finding and the wrong mechanism, and only the ablation could separate them.
+- **Two of the five roles are free, and together they are a third of the spend.** `no-talker`
+  is identical turn for turn (above). `no-intent` is identical at k=5 (0-0) and **nominally
+  ahead at k=1** (0.733 against 0.683, 4 paired wins to 1), with the best hard-band @1 of any
+  variant measured including V1 (0.524). That is **14.6 model calls per session, 33% of V3's
+  total, buying nothing measurable in accuracy.** The talker at least buys responsiveness
+  (~335 ms to first speech, D35). The intent agent buys nothing at all: its heuristic
+  replacement — "if something is shown they are refining, and they mean the one at the top" —
+  is as good or better.
+- **The best configuration measured equals the single agent exactly, at 2.6x the calls.**
+  `no-intent` is 0.733 / 0.967, which is V1's 0.733 / 0.967 to three decimals; paired against
+  V1 it is **0-0 at k=5 and 5-5 at k=1**. Dead level on both metrics, 36.4 calls against 14.0.
+  (Dropping the talker as well should land near 29 calls at the same accuracy, but that
+  combination was **not run** and I am not going to report an arithmetic guess as a result.)
+- **One more thing worth stating, because it is the anti-pattern in its clearest form.**
+  `no-retrieval` uses V1's exact retrieval strategy — 461 turns, **100% `search_text`, zero
+  composition** — wrapped in intent, preference and critic. It scores **below V1**: 0.933 /
+  0.600 against 0.967 / 0.733, and 3-11 against V1 at k=1 (p=0.057). Same retrieval, three
+  extra specialists, worse results. That is the cleanest statement of the cost of
+  decomposition this project has produced.
+- **The multiplicity caveat, which matters here.** Five lesions x two values of k is ten
+  paired tests, and one result at p=0.031 is about what ten tests throw up by chance — the
+  expected count below 0.05 under the null is 0.5. Under Bonferroni nothing in this table
+  survives. The critic survives on three converging grounds rather than its p-value alone:
+  the largest effect, the only lesion that also beats V1's comparison significantly, and a
+  band pattern that matches the mechanism. **Treat the critic as the load-bearing role and
+  everything else in this table as a direction, not a measurement.** n=60 with 21/18/21 per
+  band cannot do better, and saying so is cheaper than discovering it in the writeup.
+- What it means / next step: the ablation does **not** rescue V3. Full V3 ties V1 at 3.1x the
+  calls; the best lesion ties V1 at 2.6x. The actionable findings are narrower and real:
+  **delete the intent agent** (free, possibly harmful), **keep the critic** (the only role that
+  earns its place), and treat preference and retrieval as unresolved at this sample size.
+  The architectural reading for the report: in a five-role team on this task, **one role did
+  the work, one bought latency, one was dead weight, and two could not be told apart from
+  noise** -- and the cheapest configuration that matched a single agent still cost 2.6x.
 
 ## 2026-11-25: the retry-base fix lands — V3 catches up to the single agent and still does not beat it
 - Question: D37 predicted that stopping the retrieval agent composing from the shoe the critic
