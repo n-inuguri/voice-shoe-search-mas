@@ -69,7 +69,16 @@ from shoesearch.llm.router import ModelRouter
 #: imported rather than copied. A different prompt would confound prompt with
 #: architecture in any V2-versus-V3 latency comparison, and the prompt took two
 #: rounds of measurement to get right (D33).
-__all__ = ["V3SpecialistTeam", "TALKER_PROMPT"]
+__all__ = ["V3SpecialistTeam", "TALKER_PROMPT", "ROLES"]
+
+#: The five specialists, in the order a turn uses them. An ablation names the
+#: ones to switch off.
+ROLES = ("talker", "intent", "preference", "retrieval", "critic")
+
+#: What a switched-off talker says. Fixed text, no model call -- the ablation
+#: must not cost the turn its ``Speak`` event, because the interface promises
+#: one and the harness measures time-to-first-event from it.
+MUTE_REPLY = "Let me find those for you."
 
 INTENT_PROMPT = """A shopper is looking for shoes. Classify what they just said.
 
@@ -173,9 +182,14 @@ class V3SpecialistTeam:
     retrieval in sequence, then a critic that may send retrieval back once or
     twice. Four to six model calls against V1's two, for the chance at an
     accuracy gain the architecture doc predicts on hard targets (H4).
-    """
 
-    name = "V3"
+    H4 did not survive the pilot: fixed, V3 ties V1 at k=5 on all 60 paired
+    sessions and costs 3.1x the calls (D37). ``roles`` is what the ablation
+    runs on -- switch one specialist off and the same 60 sessions say whether
+    that call was buying anything. A role whose removal costs nothing is three
+    model calls per session of pure overhead, and the honest thing to do with
+    it is delete it.
+    """
 
     def __init__(
         self,
@@ -185,7 +199,24 @@ class V3SpecialistTeam:
         max_turns: int = 8,
         max_critic_retries: int = 2,
         turn_budget_s: float = 30.0,
+        roles: frozenset[str] | None = None,
     ) -> None:
+        #: Which specialists are switched on. A switched-off role is replaced
+        #: by the cheapest sensible default rather than deleted, so the
+        #: ablation asks "does this model call beat a heuristic" rather than
+        #: "does the team survive losing this output" -- two different
+        #: questions, and only the first one has an actionable answer. The
+        #: critic is the exception: switching it off removes the retry cycle,
+        #: because the retry *is* the mechanism and there is no heuristic
+        #: stand-in for an opinion.
+        self.roles = frozenset(ROLES) if roles is None else frozenset(roles)
+        unknown = self.roles - set(ROLES)
+        if unknown:
+            raise ValueError(f"unknown roles {sorted(unknown)}")
+        self.ablated = frozenset(ROLES) - self.roles
+        self.name = (
+            "V3" if not self.ablated else "V3-no-" + "-".join(r for r in ROLES if r in self.ablated)
+        )
         self.tools = tools
         self.router = router
         self.top_k = top_k
@@ -228,10 +259,17 @@ class V3SpecialistTeam:
             builder.add_edge(START, "intent")
             builder.add_edge("intent", "preference")
             builder.add_edge("preference", "retrieve")
-            builder.add_edge("retrieve", "critic")
-            builder.add_conditional_edges(
-                "critic", self._should_retry, {"retry": "retrieve", "done": END}
-            )
+            if "critic" in self.roles:
+                builder.add_edge("retrieve", "critic")
+                builder.add_conditional_edges(
+                    "critic", self._should_retry, {"retry": "retrieve", "done": END}
+                )
+            else:
+                # The only ablation that changes the topology. Every other
+                # switched-off role keeps its node, so the graph shape is held
+                # constant and the lesion isolates the model call from the
+                # wiring around it.
+                builder.add_edge("retrieve", END)
             self._graph = builder.compile()
         return self._graph
 
@@ -270,6 +308,8 @@ class V3SpecialistTeam:
 
     def talk(self, session: SessionState, utterance: str, router: ModelRouter) -> str:
         """The fast half, identical in job and prompt to V2's."""
+        if "talker" not in self.roles:
+            return MUTE_REPLY
         earlier = session.turns[:-1][-4:]
         history = (
             "Earlier they said:\n" + "\n".join(f"- {t.text}" for t in earlier) + "\n"
@@ -294,7 +334,18 @@ class V3SpecialistTeam:
         shoe, and the shopper rarely names one. A refinement with no referent
         falls back to the most recent top hit, because "that one" almost
         always means the one at the top.
+
+        Switched off, this becomes the fallback the model path already uses
+        when its reply is unreadable: refine whatever is shown, and refer to
+        the top hit. So the ablation measures what classifying *adds* over
+        "they mean the one at the top", which is the question worth asking.
         """
+        if "intent" not in self.roles:
+            return {
+                "intent": "refine" if session.shown else "new_search",
+                "refers_to": session.shown[0] if session.shown else None,
+                "attributes": [],
+            }
         response = router.complete(
             INTENT_PROMPT.format(
                 history=self._history(session),
@@ -328,7 +379,19 @@ class V3SpecialistTeam:
         one: an invented constraint here is indistinguishable downstream from
         something the shopper said, which is why the prompt forbids inventing
         and the critic is told not to reject on unstated requirements.
+
+        Switched off, retrieval and the critic see "(not recorded)" -- and
+        neither prompt carries the conversation history, so they fall back to
+        the current utterance plus the shown ids and nothing else. This is the
+        ablation to watch, and the one whose result needs the most care: it
+        does not merely remove a model call, it removes the team's **only**
+        cross-turn memory. A loss here says the summary matters, not that
+        summarising needs a model; the cheaper comparison that would separate
+        those two is pasting raw history into both prompts, and that is a
+        follow-up, not this run.
         """
+        if "preference" not in self.roles:
+            return ""
         response = router.complete(
             PREFERENCE_PROMPT.format(
                 history=self._history(session, limit=8),
@@ -343,9 +406,23 @@ class V3SpecialistTeam:
         return session.preference_summary
 
     def retrieve(self, state: TurnState, router: ModelRouter) -> tuple[ToolCall, Any]:
-        """Choose a strategy and run it. The only agent that touches retrieval."""
+        """Choose a strategy and run it. The only agent that touches retrieval.
+
+        Switched off, every turn runs a fresh text search on what the shopper
+        just said -- which is exactly V1's strategy, and therefore the lesion
+        that matters most. V3's whole claim to an accuracy gain is that it can
+        reach S1 composition, and the first pilot suggested composition is what
+        cost it the hard band (D37). So this run asks directly: with the
+        specialists intact and only the strategy choice removed, is composing
+        better than searching afresh, or worse?
+        """
         session = state["session"]
         critique = state.get("critique") or ""
+        if "retrieval" not in self.roles:
+            call = ToolCall("search_text", {"query": state["utterance"]})
+            return call, self.tools.search_text(
+                state["utterance"], top_k=self.top_k, exclude=state.get("rejected") or ()
+            )
         response = router.complete(
             RETRIEVAL_PROMPT.format(
                 preference=state.get("preference") or "(not recorded)",
@@ -437,7 +514,13 @@ class V3SpecialistTeam:
         rejection is checkable. Only the top few are judged: a critic reading
         ten items writes longer, vaguer rejections, and the shopper is reacting
         to the top of the list anyway.
+
+        Switched off, the node is not in the graph at all, so this is
+        unreachable rather than inert. The guard is here so that a future
+        rewiring cannot quietly restore a model call an ablation switched off.
         """
+        if "critic" not in self.roles:
+            return {"approved": True, "critique": "", "wrong": []}
         result = state.get("result")
         hits = list(getattr(result, "hits", []) or [])[:5]
         if not hits:

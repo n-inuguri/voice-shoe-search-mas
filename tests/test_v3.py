@@ -377,3 +377,195 @@ async def test_the_retrieval_agent_is_told_what_was_rejected() -> None:
     retry_prompt = router.backend("retrieval").prompts[1]
     assert "item-0" in retry_prompt
     assert "do not build on these" in retry_prompt.lower()
+
+
+# --- the ablation -----------------------------------------------------------
+#
+# D36 and D37 both end at the same question: which of the five roles does the
+# work. A role is switched off by replacing it with the cheapest sensible
+# default, not by deleting its output, so each lesion asks "does this model
+# call beat a heuristic" rather than "does the team survive losing this". Only
+# the first question has an answer anyone can act on.
+#
+# These tests pin what each lesion *is*. Whether a lesion costs accuracy is a
+# question for the harness, not for pytest.
+
+
+def purposes(router: ModelRouter) -> list[str]:
+    return [call.purpose for call in router.calls]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "purpose"),
+    [
+        ("talker", "v3_talk"),
+        ("intent", "v3_intent"),
+        ("preference", "v3_preference"),
+        ("retrieval", "v3_retrieval"),
+        ("critic", "v3_critic"),
+    ],
+)
+async def test_switching_a_role_off_removes_exactly_its_model_call(
+    role: str, purpose: str
+) -> None:
+    """The ablation must remove the call, not merely ignore the answer.
+
+    A lesion that still pays for the call measures nothing about cost, and
+    cost is half of what the ablation is for: a role whose removal costs no
+    accuracy is pure overhead only if removing it actually stops the spend.
+    """
+    all_roles = {"talker", "intent", "preference", "retrieval", "critic"}
+    agent, _, router = build(roles=frozenset(all_roles - {role}))
+
+    await collect(agent, "men's leather boots")
+
+    assert purpose not in purposes(router), f"{role} still called the model"
+    assert purposes(router), "the lesion silenced the whole team"
+
+
+@pytest.mark.asyncio
+async def test_a_full_team_calls_all_five() -> None:
+    """The control for the test above: without a lesion, every role spends."""
+    agent, _, router = build()
+    await collect(agent, "men's leather boots")
+    assert set(purposes(router)) == {
+        "v3_talk",
+        "v3_intent",
+        "v3_preference",
+        "v3_retrieval",
+        "v3_critic",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_lesioned_turn_still_shows_results_and_speaks() -> None:
+    """Every ablation must produce a usable turn.
+
+    A lesion that breaks the interface would score zero for a reason that has
+    nothing to do with the role, and the run would look like a finding.
+    """
+    for role in ("talker", "intent", "preference", "retrieval", "critic"):
+        others = {"talker", "intent", "preference", "retrieval", "critic"} - {role}
+        agent, _, _ = build(roles=frozenset(others))
+        events = await collect(agent, "men's leather boots")
+        assert any(isinstance(e, Speak) for e in events), f"no-{role} went silent"
+        assert any(isinstance(e, ShowResults) for e in events), f"no-{role} showed nothing"
+
+
+@pytest.mark.asyncio
+async def test_a_muted_talker_still_speaks_without_a_model() -> None:
+    """Time to first event is measured from the Speak, so losing it would make
+    the no-talker lesion look like a latency result."""
+    agent, _, router = build(roles=frozenset({"intent", "preference", "retrieval", "critic"}))
+    events = await collect(agent, "men's leather boots")
+    spoken = [e for e in events if isinstance(e, Speak)]
+    assert len(spoken) == 1
+    assert spoken[0].text == "Let me find those for you."
+    assert "v3_talk" not in purposes(router)
+
+
+@pytest.mark.asyncio
+async def test_without_the_critic_there_is_no_retry_cycle() -> None:
+    """The critic ablation is the only one that changes the topology.
+
+    With the critic off, ``retrieve`` goes straight to END, so a turn is
+    exactly one search however wrong it is. That is the mechanism being
+    removed, and there is no heuristic stand-in for an opinion.
+    """
+    agent, tools, router = build(
+        retrieval=[TEXT_SEARCH, TEXT_SEARCH],
+        critic=[REJECT, APPROVE],
+        roles=frozenset({"talker", "intent", "preference", "retrieval"}),
+    )
+    await collect(agent, "men's leather boots")
+
+    assert purposes(router).count("v3_retrieval") == 1, "retrieval ran twice with no critic"
+    assert len(tools.text_queries) == 1
+    assert agent.rejections == 0
+
+
+@pytest.mark.asyncio
+async def test_without_the_retrieval_agent_every_turn_is_a_fresh_text_search() -> None:
+    """The lesion that matters most, and the one with a prediction attached.
+
+    V3's claim to an accuracy gain is that it can reach S1 composition. The
+    first pilot suggested composing from a *retrieved* base is what cost it the
+    hard band (D37), because the base inherits whatever the earlier search got
+    wrong. Switching the retrieval agent off replaces the strategy choice with
+    V1's strategy -- a fresh text search every turn -- with the other four
+    specialists intact. If that scores better than the full team, composition
+    in situ is a liability rather than the mechanism.
+    """
+    agent, tools, _ = build(
+        intent=INTENT_REFINE,
+        retrieval=COMPOSED,
+        roles=frozenset({"talker", "intent", "preference", "critic"}),
+    )
+    session = SessionState(session_id="t")
+    session.record_results(
+        [SearchHit(item_id=f"item-{n}", score=1.0, rank=n + 1) for n in range(3)]
+    )
+
+    events = await collect(agent, "that one but in suede", session)
+
+    assert tools.composed == [], "the lesion still reached S1"
+    assert tools.text_queries == ["that one but in suede"]
+    shows = [e for e in events if isinstance(e, ShowResults)]
+    assert shows and shows[0].strategy == "v3_search_text"
+
+
+@pytest.mark.asyncio
+async def test_without_the_intent_agent_a_refinement_means_the_top_shoe() -> None:
+    """The heuristic the model path already falls back to on a bad reply: if
+    something is shown, they are refining, and they mean the one at the top."""
+    agent, tools, _ = build(
+        retrieval=COMPOSED,
+        roles=frozenset({"talker", "preference", "retrieval", "critic"}),
+    )
+    session = SessionState(session_id="t")
+    session.record_results(
+        [SearchHit(item_id=f"item-{n}", score=1.0, rank=n + 1) for n in range(3)]
+    )
+
+    await collect(agent, "that one but in suede", session)
+
+    assert tools.composed == [("item-0", "in suede")], "lost the referent entirely"
+
+
+@pytest.mark.asyncio
+async def test_without_the_preference_agent_downstream_sees_nothing_recorded() -> None:
+    """The ablation to read most carefully.
+
+    Neither the retrieval nor the critic prompt carries conversation history,
+    so switching the summariser off removes the team's only cross-turn memory
+    rather than just a model call. A loss here says the summary matters, not
+    that summarising needs a model.
+    """
+    agent, _, router = build(roles=frozenset({"talker", "intent", "retrieval", "critic"}))
+    session = SessionState(session_id="t")
+
+    await collect(agent, "men's leather boots", session)
+
+    assert "(not recorded)" in router.backend("retrieval").prompts[0]
+    assert "(not recorded)" in router.backend("critic").prompts[0]
+    assert session.preference_summary in ("", None)
+
+
+def test_an_ablation_is_named_for_the_role_it_drops() -> None:
+    """The run file has to say which lesion produced it. Naming it after the
+    role is what lets five result files be paired without a side note."""
+    full, _, _ = build()
+    assert full.name == "V3"
+
+    lesion, _, _ = build(roles=frozenset({"talker", "intent", "preference", "retrieval"}))
+    assert lesion.name == "V3-no-critic"
+
+    two, _, _ = build(roles=frozenset({"intent", "preference", "retrieval"}))
+    assert two.name == "V3-no-talker-critic", "names must follow the turn order, not set order"
+
+
+def test_an_unknown_role_is_refused() -> None:
+    """A typo must not silently produce a full team wearing a lesion's name."""
+    with pytest.raises(ValueError, match="unknown roles"):
+        build(roles=frozenset({"talker", "critick"}))
