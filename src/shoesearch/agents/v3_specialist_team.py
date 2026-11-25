@@ -114,6 +114,7 @@ suede"). It keeps the shoe they reacted to; search_text throws it away.
 What they want: {preference}
 Intent: {intent}   They referred to: {refers_to}
 Items currently shown: {shown}
+Already rejected, do not build on these: {rejected}
 They just said: "{utterance}"
 {critique}
 Reply with only JSON, like
@@ -351,6 +352,7 @@ class V3SpecialistTeam:
                 intent=state.get("intent") or "new_search",
                 refers_to=state.get("refers_to") or "nothing specific",
                 shown=", ".join(session.shown[-self.top_k :]) or "none",
+                rejected=", ".join(state.get("rejected") or ()) or "none",
                 utterance=state["utterance"],
                 critique=(
                     f"\nYour last attempt was rejected: {critique}\nTry a different search.\n"
@@ -381,10 +383,10 @@ class V3SpecialistTeam:
         args = call.arguments
 
         if call.tool == "search_composed":
-            item_id = args.get("item_id") or state.get("refers_to")
+            item_id = self._base_item(args.get("item_id"), state, exclude)
             feedback = args.get("feedback") or args.get("query") or state["utterance"]
             if not item_id:
-                raise ValueError("search_composed needs a base item")
+                raise ValueError("no base item left to compose from")
             if not str(feedback).strip():
                 raise ValueError("search_composed needs feedback")
             return self.tools.search_composed(
@@ -392,7 +394,7 @@ class V3SpecialistTeam:
             )
 
         if call.tool == "search_similar":
-            item_id = args.get("item_id") or state.get("refers_to")
+            item_id = self._base_item(args.get("item_id"), state, exclude)
             if not item_id:
                 raise ValueError("search_similar needs an item_id")
             return self.tools.search_similar(str(item_id), top_k=self.top_k)
@@ -404,6 +406,29 @@ class V3SpecialistTeam:
             return self.tools.search_text(str(query), top_k=self.top_k, exclude=exclude)
 
         raise ValueError(f"unknown tool {call.tool!r}")
+
+    def _base_item(self, asked_for: Any, state: TurnState, rejected: list[str]) -> str | None:
+        """The shoe to build on -- never one the critic has already rejected.
+
+        The defect this exists to fix (D37): ``refers_to`` was computed once in
+        the intent node and never recomputed, and the fallback used it blindly.
+        So a retry could compose from the very shoe the critic had just
+        rejected. The rejected list was passed as ``exclude``, which stopped
+        that shoe coming *back* in the results while leaving the search
+        starting *from* it -- inheriting the error the rejection was about,
+        which is the error propagation that cost V3 the hard band.
+
+        Order: what the model asked for, then ``refers_to``, then the best
+        shown shoe that survives the critic. Returning None means nothing is
+        left to refine, and the caller falls back to a fresh text search --
+        which is the recovery V1 gets for free by searching afresh each turn.
+        """
+        off_limits = set(rejected)
+        for candidate in (asked_for, state.get("refers_to")):
+            if candidate and str(candidate) not in off_limits:
+                return str(candidate)
+        shown = state["session"].shown
+        return next((item for item in shown if item not in off_limits), None)
 
     def criticise(self, state: TurnState, router: ModelRouter) -> dict:
         """Check the top candidates against ground truth, and say which are wrong.

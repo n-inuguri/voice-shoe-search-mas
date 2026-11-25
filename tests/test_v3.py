@@ -308,3 +308,72 @@ def test_the_graph_is_built_before_any_turn() -> None:
     agent.warm()
     assert agent._graph is not None
     assert agent.warm() < 0.01, "already built, so the second call is free"
+
+
+# --- D37: the critic's verdict has to reach the agent that acts on it -------
+
+
+@pytest.mark.asyncio
+async def test_a_retry_never_composes_from_the_shoe_just_rejected() -> None:
+    """The defect that cost V3 the hard band.
+
+    ``refers_to`` was computed once in the intent node and never recomputed,
+    and the composed fallback used it blindly. The rejected list was passed as
+    ``exclude``, so the bad shoe could not come *back* -- while the search
+    still started *from* it, inheriting the error the rejection was about.
+    """
+    agent, tools, _ = build(
+        intent=INTENT_REFINE,  # refers_to = item-0
+        retrieval=['{"tool": "search_composed", "feedback": "in suede"}'] * 3,
+        critic=[REJECT, APPROVE],  # REJECT names item-0
+    )
+    session = SessionState(session_id="t")
+    session.record_results(
+        [SearchHit(item_id=f"item-{n}", score=1.0, rank=n + 1) for n in range(3)]
+    )
+
+    await collect(agent, "that one but in suede", session)
+
+    assert len(tools.composed) == 2, "the critic did not send it back"
+    assert tools.composed[0][0] == "item-0"
+    assert tools.composed[1][0] != "item-0", "composed again from the rejected shoe"
+    assert tools.composed[1][0] == "item-1", "should move to the best surviving shoe"
+
+
+@pytest.mark.asyncio
+async def test_with_every_shown_shoe_rejected_it_searches_afresh() -> None:
+    """Nothing left to refine from, so refine from nothing.
+
+    A fresh text search is the recovery V1 gets for free each turn, and whose
+    absence is why V3's specialists exploit well and recover badly.
+    """
+    agent, tools, _ = build(
+        intent=INTENT_REFINE,
+        retrieval=['{"tool": "search_composed", "feedback": "in suede"}'] * 3,
+        critic=[
+            '{"approve": false, "wrong": ["item-0", "item-1", "item-2"], "why": "all wrong"}',
+            APPROVE,
+        ],
+    )
+    session = SessionState(session_id="t")
+    session.record_results(
+        [SearchHit(item_id=f"item-{n}", score=1.0, rank=n + 1) for n in range(3)]
+    )
+
+    await collect(agent, "that one but in suede", session)
+
+    assert len(tools.composed) == 1, "it kept composing with no valid base"
+    assert tools.text_queries == ["that one but in suede"], "did not fall back to a fresh search"
+
+
+@pytest.mark.asyncio
+async def test_the_retrieval_agent_is_told_what_was_rejected() -> None:
+    """An agent cannot honour a verdict it is never shown."""
+    agent, _, router = build(
+        retrieval=[TEXT_SEARCH, TEXT_SEARCH], critic=[REJECT, APPROVE]
+    )
+    await collect(agent, "men's leather boots")
+
+    retry_prompt = router.backend("retrieval").prompts[1]
+    assert "item-0" in retry_prompt
+    assert "do not build on these" in retry_prompt.lower()
