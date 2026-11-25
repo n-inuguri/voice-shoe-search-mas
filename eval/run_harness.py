@@ -42,6 +42,7 @@ from shoesearch.agents.tools import CatalogueTools  # noqa: E402
 from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary  # noqa: E402
 from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
 from shoesearch.agents.v2_talker_reasoner import V2TalkerReasoner  # noqa: E402
+from shoesearch.agents.v3_specialist_team import V3SpecialistTeam  # noqa: E402
 from shoesearch.config import load_config  # noqa: E402
 from shoesearch.demo import fake_handler  # noqa: E402
 from shoesearch.llm.router import FakeLLM, ModelRouter  # noqa: E402
@@ -92,6 +93,30 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             }
         router = ModelRouter(backends, default="reasoner", tracer=tracer)
         return V2TalkerReasoner(tools, router, config.retrieval.top_k)
+    if name == "V3":
+        # Five roles. Four of them share one backend rather than being tuned
+        # per role: the comparison is between *topologies*, so a per-role model
+        # choice would confound the team with the models it happens to use, and
+        # one resident 8B model is also what fits beside the talker in 24 GB.
+        if backend == "ollama":
+            from shoesearch.llm.ollama import OllamaBackend
+
+            thinker = OllamaBackend(config.llm.model, host=config.llm.host)
+            backends = {
+                "talker": OllamaBackend(config.llm.talker_model, host=config.llm.host),
+                "intent": thinker,
+                "preference": thinker,
+                "retrieval": thinker,
+                "critic": thinker,
+            }
+        else:
+            shared = FakeLLM(handler=fake_handler)
+            backends = {
+                role: shared
+                for role in ("talker", "intent", "preference", "retrieval", "critic")
+            }
+        router = ModelRouter(backends, default="retrieval", tracer=tracer)
+        return V3SpecialistTeam(tools, router, config.retrieval.top_k)
     raise ValueError(f"unknown architecture {name!r}")
 
 
@@ -183,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--targets", type=int, default=60, help="targets to sample")
     parser.add_argument("--seeds", type=int, default=1, help="runs per (target, architecture)")
     parser.add_argument("--split", default="dev", choices=("dev", "held_out", "all"))
-    parser.add_argument("--variants", default="V0,V1", help="comma-separated, e.g. V0,V1,V2")
+    parser.add_argument("--variants", default="V0,V1", help="comma-separated, e.g. V0,V1,V2,V3")
     parser.add_argument("--model", default="fashion")
     parser.add_argument(
         "--shopper",

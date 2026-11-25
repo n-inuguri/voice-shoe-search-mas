@@ -19,14 +19,24 @@ results, is told it has none, and is prompted to restate the request rather
 than answer it. The architecture doc names state sync between the two halves
 as V2's main risk; this is the sharp edge of it.
 
-**On concurrency, honestly.** The two halves are launched concurrently and the
-talker is issued first. Ollama answers one request at a time, so locally the
-reasoner is queued behind the talker rather than overlapping it: the code is
-concurrent and the server is not. That makes time to first response real --
-the talker's reply genuinely arrives early -- while time to *results* is
-talker plus reasoner rather than the maximum of the two. On a backend that
-serves requests in parallel the same code overlaps them. Every V2 latency
-number needs that sentence beside it.
+**On concurrency, measured.** This docstring used to say Ollama answers one
+request at a time, so the reasoner was queued behind the talker and the code
+was concurrent while the server was not. **That is wrong.** Ollama does serve
+different models concurrently: 1.71x to 1.75x measured across two 60-session
+pilots (model work over elapsed model time), consistently.
+
+**What the pilots actually found** (D35, 60 sessions each):
+
+* Accuracy: V2 ties V1 on **60 of 60 paired sessions** at k=1 and k=5, with
+  identical result sequences in every one. That is structural, not luck -- the
+  talker never touches retrieval, so this split *cannot* change what is found.
+  V2 is V1 plus a second voice.
+* Latency: the premise holds. V2 speaks a median **335 ms** before it shows,
+  on 177 of 177 turns, measured with the scripted shopper.
+* The first measurement of that gap said **1 ms** and was the apparatus: an
+  11 GB-ish simulated shopper resident beside the system starves the talker.
+  Accuracy therefore comes from the LLM-shopper run and latency from the
+  scripted one, because each shopper makes the other number meaningless.
 """
 
 from __future__ import annotations
