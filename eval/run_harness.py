@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import statistics
 import sys
+import time
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -166,6 +167,7 @@ async def run_all(
     sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
     total = len(names) * len(targets) * seeds
     done = 0
+    started_at = time.perf_counter()
 
     for name in names:
         for target in targets:
@@ -197,8 +199,19 @@ async def run_all(
                 if traces is not None:
                     traces.append(tracer)
                 done += 1
-                if done % 25 == 0 or done == total:
-                    print(f"    {done}/{total} sessions", flush=True)
+                # Every 25 was fine for a V0/V1 pilot at seconds per session.
+                # V3 runs at minutes per session -- 4.5 hours for 60 -- and at
+                # that pace a count that moves three times is indistinguishable
+                # from a hang, which cost an hour of diagnosis to rule out.
+                if done % 5 == 0 or done == total:
+                    elapsed = time.perf_counter() - started_at
+                    remaining = (elapsed / done) * (total - done)
+                    print(
+                        f"    {done}/{total} sessions"
+                        f"   {elapsed / 60:.0f}m elapsed, ~{remaining / 60:.0f}m left"
+                        f"   ({elapsed / done:.0f}s/session)",
+                        flush=True,
+                    )
     return sessions
 
 
