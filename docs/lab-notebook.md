@@ -12,6 +12,55 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-25: V3 ablation — what each lesion will mean, written before the numbers
+- **This entry was committed while the run was still going**, deliberately. The V3 result
+  below held up under a fix that moved it because D37 fixed the reading in advance; the same
+  discipline is cheap here and this milestone has eight measurement faults arguing for it.
+  Commit b2754b1, launched 20:40.
+- Question: which of V3's five roles does the work? Full V3 ties V1 at k=5 and costs 3.1x the
+  calls, so every role has to justify roughly three model calls per session.
+- Setup: five lesions, 60 sessions each (20 dev targets x 3 seeds, the same (target, seed)
+  grid as every run since the negation fix, so all five pair against each other, against full
+  V3 and against V0/V1/V2). `qwen3:8b` x4 + `qwen3:1.7b` talker, LLM shopper, `--agent-backend
+  ollama`. One output file per lesion: `eval/runs/ablation-v3-no-<role>.json`.
+  **A switched-off role is replaced by the cheapest sensible default, not deleted**, so each
+  lesion asks "does this model call beat a heuristic" rather than "does the team survive
+  losing this output". Only the first has an actionable answer. Every lesion but the critic
+  keeps its graph node, so the topology is held constant and the lesion isolates the call.
+- **Predictions, in the order they run:**
+  - **`no-talker` is a known-answer control, and it runs first on purpose.** V2 settled that a
+    talker cannot change retrieval — 0 wins, 0 losses on 60 paired sessions, by construction
+    (D35). So this lesion **must** score identically to full V3 at every k. If it does not,
+    the ablation apparatus is broken and every later lesion is suspect. That is ~80 minutes of
+    insurance on ~7 hours of work, and this project's record says buy it.
+  - **`no-retrieval` is the one with a real prediction attached.** It replaces the strategy
+    choice with a fresh text search every turn, which is exactly V1's strategy, with the other
+    four specialists intact. D37 found that composing from a *retrieved* base inherits whatever
+    the base got wrong, and that 85% of V3's turns compose. **So I expect this lesion to tie or
+    beat full V3**, and if it beats it, S1-in-situ is a liability rather than the mechanism —
+    which would be the single most consequential finding of M2, because the project has called
+    refinement "the mechanism rather than a feature" since M1.
+  - **`no-critic` removes the most spend** (the critic plus its retries) and the only cycle.
+    Full V3 reaches the hard band's 0.905 *with* the retry-base fix, so the critic's rejections
+    demonstrably do something now. I expect a measurable loss here; if there is none, the
+    critic is the most expensive no-op in the system.
+  - **`no-preference` needs the most careful reading and I expect to under-read it.** Neither
+    the retrieval nor the critic prompt carries conversation history, so this lesion removes
+    the team's **only** cross-turn memory, not just a model call. A loss here says *the summary*
+    matters, not that summarising needs a model. The comparison that separates those two —
+    pasting raw history into both prompts — is a follow-up, not this run, and I am recording
+    that limitation now rather than discovering it in the writeup.
+  - **`no-intent` should be close to free.** Its heuristic replacement is the fallback the model
+    path already uses on an unreadable reply: refine whatever is shown, referring to the top
+    hit. "That one" almost always means the one at the top.
+- **What any outcome does not license.** A lesion that costs nothing means that role is
+  overhead *on this task, this catalogue, this shopper, at n=60*. Three of the five bands have
+  21, 18 and 21 sessions, so a one-session move is noise and I will not read a mechanism into
+  one. And a lesion that costs nothing is still not a reason to keep V3: full V3 already ties
+  V1 at triple the cost, so the ablation can only tell us **which** calls to delete, not
+  whether the team was worth building.
+- Result / what it means: pending.
+
 ## 2026-11-25: the retry-base fix lands — V3 catches up to the single agent and still does not beat it
 - Question: D37 predicted that stopping the retrieval agent composing from the shoe the critic
   just rejected would move the hard band. Does it, and does it change the verdict on H4?
