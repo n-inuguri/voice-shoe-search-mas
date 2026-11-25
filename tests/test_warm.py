@@ -304,3 +304,22 @@ def test_tools_report_warmth_by_delegating_to_the_searcher() -> None:
     assert tools.is_warm is False
     search.__dict__["encoder"] = CountingEncoder()
     assert tools.is_warm is True
+
+
+def test_the_composed_span_records_which_shoe_it_composed_from() -> None:
+    """The base item is V3's actual decision, and it went unrecorded.
+
+    V3's first pilot lost three hard-target sessions by composing from an
+    early wrong result, and the traces could not say which shoe each search
+    started from -- so the mechanism had to be read out of the code instead of
+    off the run. A strategy whose input is invisible cannot be debugged.
+    """
+    tracer = Tracer()
+    tools, _ = make_tools(tracer)
+    tools.warm()
+
+    tools.search_composed("item-003", "in suede", top_k=5, exclude=["item-001"])
+
+    span = next(s for s in tracer.spans if s.name == "tool.search_composed")
+    assert span.attributes["tool.base_item"] == "item-003"
+    assert span.attributes["tool.excluded"] == 1

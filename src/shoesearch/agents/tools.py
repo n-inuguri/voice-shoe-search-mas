@@ -142,7 +142,17 @@ class CatalogueTools:
         with self.tracer.span(
             "tool.search_composed",
             SpanKind.TOOL,
-            **{"tool.top_k": top_k, "tool.alpha": self.composed.alpha},
+            **{
+                "tool.top_k": top_k,
+                "tool.alpha": self.composed.alpha,
+                # The base item is the whole decision, and it was not recorded.
+                # V3's first pilot lost on hard targets by composing from an
+                # early wrong result, and the traces could not show which shoe
+                # it composed *from* -- so the mechanism had to be inferred
+                # from code rather than read off a run.
+                "tool.base_item": item_id,
+                "tool.excluded": len(tuple(exclude)),
+            },
         ) as span:
             result = self.composed.search(
                 ComposedQuery(base_item_id=item_id, feedback=feedback),

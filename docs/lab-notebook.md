@@ -12,6 +12,62 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-25: V3 is worse than the single agent, at 3.2x the calls — and worse where it was supposed to help
+- Question: does a specialist team beat a single agent? It is the first variant whose agents
+  reach the retrieval decision, and the first that can use S1 composition at all.
+- Setup: V3 (intent, preference, retrieval, critic, talker), `--agent-backend ollama`, LLM
+  shopper, dev split, 20 targets x 3 seeds = 60 sessions, 440 turns. Thinker `qwen3:8b` for
+  four roles, talker `qwen3:1.7b`. `eval/runs/pilot-dev-v3.json`, paired on (target, seed)
+  against `pilot-dev-negation-fixed.json` and `pilot-dev-v2.json`. Commit 7bffbfb.
+- Result: **it loses, and it loses on exactly the band H4 says it should win.**
+
+  | | V0 | V1 | V2 | **V3** |
+  | --- | --- | --- | --- | --- |
+  | satisfied@1 | 0.467 | 0.733 | 0.733 | **0.633** |
+  | satisfied@5 | 0.833 | 0.967 | 0.967 | **0.917** |
+  | model calls / session | 0 | 14.0 | 14.0 | **45.2** |
+  | tokens / session | 0 | 3,695 | 3,611 | **14,698** |
+
+  - Paired V3 vs V1: **k=5 — V3 wins 0, V1 wins 3, tied 57. k=1 — V3 wins 3, V1 wins 9.**
+  - **satisfied@5 by band:** easy and medium are 1.000 for V1, V2 and V3 alike. Hard is
+    **V1 0.905, V3 0.762 — and V0 is 0.762.** On hard targets the five-agent team scores
+    exactly what the keyword pipeline scores.
+  - **All three losses are hard targets, and all three have the identical shape:** one
+    `search_text` on turn 1, then `search_composed` on every turn after it.
+  - Across the whole run, **378 of 440 turns (86%) composed**; on the hard band, 87%.
+- What it means: **giving the agent the better retrieval strategy made it worse, and the
+  reason is that the strategy was benchmarked under an assumption the agent cannot keep.**
+  - The mechanism is error propagation, textbook. After turn 1 the team locks onto its first
+    result page and refines *within* it for the rest of the session. On a hard target --
+    which is what "hard" means here, a median of 88 satisfying items rather than 1,304 --
+    turn 1 often lands in the wrong neighbourhood, and every later turn then refines inside
+    the wrong neighbourhood. V1 runs a fresh text search most turns, so each turn is a fresh
+    chance to land in the right region. **V3's specialists make it better at exploiting and
+    worse at recovering.**
+  - **M1's S1 result does not transfer, and this is the subtle part.** The alpha sweep
+    measured composition from *known-good* base items and found it roughly doubled both
+    baselines. Composing from a *retrieved* base is a different operation with a different
+    failure mode: it inherits whatever the base got wrong. "S1 doubles performance" was
+    always conditional on the base being right, and nothing in M1 said so because nothing in
+    M1 could get it wrong.
+  - This is MAST's failure taxonomy and Cognition's argument arriving together, measured on
+    our own task: more specialists, more cost, less recovery.
+- Defect found in the reading, not yet fixed: **on a critic retry the retrieval agent can
+  compose from the very shoe the critic just rejected.** `refers_to` is computed once in the
+  intent node and never updated, and `_run_tool` falls back to it when the model omits an
+  item id; the rejected list is passed as `exclude`, so the bad shoe cannot come *back*, but
+  the search still starts *from* it. True by construction; **not yet confirmed in a run,
+  because `tool.search_composed` did not record its base item.** That attribute now exists
+  (and is tested), so the next run can show the mechanism rather than having it inferred
+  from code. The current V3 number stays on the record as the miss either way, on the D15
+  and D31 precedent.
+- Also worth recording about the run itself: the machine hit **'Thermal Emergency Sleep' at
+  15:54** under three resident models and slept ~31 minutes. `time.perf_counter()` on macOS
+  halts during sleep so no span absorbed it, but the stretch before it was thermally
+  throttled. Accuracy is unaffected; it is one more reason latency comes from a dedicated
+  scripted run. I also gave three successively wrong completion estimates from a counter
+  that only printed every 25 sessions -- now every 5, with elapsed and an estimate.
+
 ## 2026-11-24: V2 ties V1 on all 60 sessions, and does not deliver its own premise
 - Question: does a talker-reasoner split buy anything over a single agent? (V2's first real
   measurement; it had 4 smoke sessions and no metrics, which breaks the eval-first rule.)
