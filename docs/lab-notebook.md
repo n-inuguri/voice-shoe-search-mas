@@ -59,7 +59,30 @@ Entry template:
   one. And a lesion that costs nothing is still not a reason to keep V3: full V3 already ties
   V1 at triple the cost, so the ablation can only tell us **which** calls to delete, not
   whether the team was worth building.
-- Result / what it means: pending.
+- **Result so far — the control passed, and it is a finding in its own right.**
+  `no-talker` is **identical to full V3 on every number**: satisfied@1 0.683, satisfied@5
+  0.967, paired **0 wins, 0 losses, 60 ties at both k**, the same easy/medium/hard split
+  (1.000/0.667, 1.000/0.944, 0.905/0.476), and the same retrieval mix **turn for turn** --
+  432 turns, 367 composed, 64 text, 1 similar. Not merely the same score: the same behaviour.
+  - That validates the apparatus, which is what it was for. Switching off a role that cannot
+    reach retrieval changed nothing it should not have changed, so the four lesions that
+    follow can be read as lesions rather than as artefacts.
+  - It also shows the chain is **deterministic given (target, seed)** even with a concurrent
+    branch removed from the graph. Worth knowing before reading any lesion: a difference in
+    the runs that follow is the lesion, not decoding noise.
+  - And it is the first *within-V3* confirmation of D35, which was established on V2: **the
+    talker costs 7.2 model calls and 1,529 tokens per session -- 16% of V3's calls and 11% of
+    its tokens -- for exactly zero accuracy.** What it buys is responsiveness (~335 ms to
+    first speech against ~2.7 s), which is real, is the only thing it was built to buy, and is
+    V2's finding rather than V3's. The reading is unchanged from D35: free responsiveness, and
+    nothing else.
+- Also worth recording about the run itself: **the first launch died after the control
+  finished and before the second lesion started**, on `status=$?` -- `status` is a read-only
+  variable in zsh. One lesion's worth of wall clock was lost and no data was. The runner is
+  now restartable, skipping any lesion whose output file already exists, and the remaining
+  four relaunched at 21:58. Ninth apparatus fault of the milestone, and the second this week
+  in the *reporting* of a run rather than in the run.
+- Remaining: retrieval, critic, preference, intent -- in that order, ~77 min each.
 
 ## 2026-11-25: the retry-base fix lands — V3 catches up to the single agent and still does not beat it
 - Question: D37 predicted that stopping the retrieval agent composing from the shoe the critic
