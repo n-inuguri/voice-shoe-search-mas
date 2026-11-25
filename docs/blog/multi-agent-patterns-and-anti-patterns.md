@@ -249,8 +249,9 @@ the rig to produce my own, and it is the part of this post I would most like som
 away.
 
 Every source above compares architectures. None of them can tell you whether *your*
-comparison is sound. Mine was not, seven times in one milestone, and each fault would have
-produced a confident, publishable, wrong answer about whether agents help. Here are the ones
+comparison is sound. Mine was not, eight times in one milestone, and each fault would have
+produced a confident, publishable, wrong answer about whether agents help. One of them did:
+I published the wrong answer to myself and had to withdraw it a day later. Here are the ones
 that generalise.
 
 **The measurement apparatus was billed to the thing being measured.** My simulated shopper is
@@ -318,6 +319,34 @@ its public answer. With the bug fixed it was the best-behaved candidate of the t
 still disqualified for being slow. Two opposite conclusions from one run, and the difference
 was six lines of regex in the apparatus.
 
+**Knowing a failure mode does not protect you from it.** This one is recent enough that I am
+still annoyed about it. My simulated shopper is an 11B model; it sits in memory beside the
+system it is measuring. Weeks ago I measured that its mere *residency* collapses the thing my
+talker-reasoner variant exists to provide — speaking to the shopper before the results
+arrive — and I wrote that down as a known effect of the apparatus. Note that this is a
+different fault from the first one on this list: there the harness *attributed* its own time
+to the system, here it physically starves it.
+
+Then I ran that variant's first full pilot. Across 421 turns the gap between speaking and
+showing was a median of **1 ms** — the architecture's entire reason to exist, absent. I
+checked whether the fan-out was actually running concurrently, and it was: **1.75×**
+measured, model work genuinely overlapping. So I concluded that the architecture cannot win
+on this hardware, because two models sharing one GPU each get a slice of it, and the speed-up
+the second agent provides is eaten by the contention the second agent creates. A hardware
+result wearing an architecture result's clothes. I wrote it up, with numbers, and committed
+it.
+
+The control took twenty minutes: the same 60 sessions with a scripted shopper, which loads no
+model at all. **334.9 ms**, on 177 of 177 turns, with concurrency unchanged at 1.71×. The
+fan-out had been fine the whole time. The apparatus was the entire effect — exactly as I had
+already documented, in my own notes, about this exact metric.
+
+Two things made that stick, and both generalise. The control was already on my list of next
+steps, and I wrote the conclusion before running it rather than after. And the wrong
+conclusion came with a measured ratio attached, which made it *feel* checked: a number beside
+a claim is not a check of that claim, but it reads like one, and it reads like one to the
+person who put the number there.
+
 There is one more, and it is the one that worries me most, because it is not in the harness
 at all. The baseline had a real defect, and I only found it because the simulated shopper started
 talking like a person. Told "I'm looking for men's shoes, **not** women's", the pipeline
@@ -334,12 +363,13 @@ a fifth — so a fifth of my headline number was never about the agent at all. T
 happened to me once before on this project: an earlier baseline bug, once fixed, improved its
 score by **5.8×**, and everything measured against it until then was worthless.
 
-None of these are exotic. Six of the seven are in the measurement code rather than the system,
-and every one was found by running something and reading its output — not by thinking harder,
-and in four cases not by looking at the aggregates either, which is the part I did not expect.
-Three of them were only visible in transcripts and printed replies. If you are about to decide
-whether multi-agent is worth it, budget as much scepticism for your harness as for the
-architectures, and spend some of it reading raw output rather than summaries of it.
+None of these are exotic. Seven of the eight are in the measurement code rather than the
+system, and every one was found by running something — not by thinking harder, and in four
+cases not by reading the aggregates either, which is the part I did not expect. Three were
+visible only in transcripts and printed replies; one needed a control run. If you are about to
+decide whether multi-agent is worth it, budget as much scepticism for your harness as for the
+architectures, spend some of it on raw output rather than summaries, and run the control
+*before* you write the conclusion it is meant to test.
 
 ---
 
@@ -401,12 +431,23 @@ is exactly why it is worth writing down now rather than after.
 I will find out, because the point is to test it rather than cite it. The variants are next,
 and I will report what happens, including if it is nothing.
 
+It was nothing. Between drafting this and publishing it, the first multi-agent variant — a
+talker that speaks while a reasoner searches — came in at **exactly** the single agent's
+accuracy: 60 paired sessions, 0 wins, 0 losses, 60 ties, at both k=1 and k=5, with identical
+result sequences in every session. Which, once measured, is obvious: the talker never touches
+retrieval, so it cannot change what gets found. It does what it was built for — it speaks
+about a third of a second sooner — and that is a latency result, not a capability one. The
+detail of how much that costs, and whether the variants that *do* touch retrieval behave
+differently, belongs in the next post rather than this one. For here the point is only that
+Google's threshold made a falsifiable prediction about my task, I wrote it down before
+building, and it held.
+
 ---
 
 One last thing I did not expect to learn. The most valuable half-hour here was not any of the
 four papers. It was checking the numbers everybody repeats about the newest one, and finding
 that eight of them were wrong — then turning the same scepticism on my own harness and
-finding seven more. If you are about to make an architecture decision on the strength of a
+finding eight more. If you are about to make an architecture decision on the strength of a
 statistic, go and read the paper. Then go and read your own evaluation code, and the raw
 output it is summarising.
 
