@@ -90,7 +90,7 @@ ALPHA_GRID = (0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 8.0, 12.0, 20.0, 40.0, 10
 TUNING_METRIC = "constraints_at_10"
 
 
-def _scores(
+def score_queries(
     queries: Sequence[ComposedEvalQuery],
     ranked_lists: Sequence[list[str]],
     attributes: dict[str, ItemAttributes],
@@ -146,7 +146,7 @@ def run_alphas(
             ).item_ids
             for i, query in enumerate(queries)
         ]
-        results[alpha] = _scores(queries, ranked_lists, attributes, ks)
+        results[alpha] = score_queries(queries, ranked_lists, attributes, ks)
     return results
 
 
@@ -166,7 +166,7 @@ def run_text_only(
         ).item_ids
         for i, query in enumerate(queries)
     ]
-    return _scores(queries, ranked_lists, attributes, ks)
+    return score_queries(queries, ranked_lists, attributes, ks)
 
 
 def oracle_ceilings(

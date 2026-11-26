@@ -12,6 +12,7 @@ from typing import Protocol, runtime_checkable
 
 from shoesearch.config import Config, ModelSpec
 from shoesearch.retrieval.compose import ComposedQuery, ComposedSearcher
+from shoesearch.retrieval.rewrite import RewriteSearcher
 from shoesearch.retrieval.search import (
     ImageIndex,
     SearchResult,
@@ -46,6 +47,19 @@ class SearchTools(Protocol):
         """
         ...
 
+    def search_rewritten(
+        self, item_id: str, feedback: str, top_k: int = 10, exclude: Sequence[str] = ()
+    ) -> SearchResult:
+        """One shown shoe, changed as the shopper asked, via an LLM rewrite (S2, D5).
+
+        The same request as ``search_composed`` answered the other way: the
+        model writes a description of the shoe they now want and that is
+        searched text to image, rather than composing in embedding space.
+        Costs a model call -- roughly 200x the latency of S1 -- so a tie on
+        accuracy is a loss.
+        """
+        ...
+
     def get_item_details(self, item_ids: Sequence[str]) -> dict[str, dict]:
         """Ground-truth attributes. Read only: the critic uses this."""
         ...
@@ -61,6 +75,7 @@ class CatalogueTools:
         config: Config,
         tracer: Tracer | None = None,
         composed: ComposedSearcher | None = None,
+        rewriter: RewriteSearcher | None = None,
     ) -> None:
         self.index = index
         self.searcher = searcher
@@ -68,6 +83,10 @@ class CatalogueTools:
         #: S1 over the same index. Built on first use, because tests construct
         #: these tools with no searcher at all to check tracing in isolation.
         self._composed = composed
+        #: S2, injected rather than built here: it needs a ``ModelRouter``, and
+        #: giving the retrieval layer one would put a model call behind a tool
+        #: that currently cannot make any. Whoever owns the router wires it.
+        self._rewriter = rewriter
         #: One span per tool call (D10). Retrieval is sub-millisecond, so
         #: these spans mostly serve to prove it is not the slow part.
         self.tracer: Tracer = tracer or NullTracer()
@@ -160,6 +179,46 @@ class CatalogueTools:
                 exclude=exclude,
             )
             span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
+            return result
+
+    def search_rewritten(
+        self, item_id: str, feedback: str, top_k: int = 10, exclude: Sequence[str] = ()
+    ) -> SearchResult:
+        """S2. Raises if no rewriter was wired, rather than silently doing S1.
+
+        A strategy that quietly became a different strategy would be the worst
+        possible failure for a comparison whose entire subject is which
+        strategy was used.
+        """
+        if self._rewriter is None:
+            raise RuntimeError(
+                "search_rewritten needs a RewriteSearcher; construct CatalogueTools "
+                "with rewriter=RewriteSearcher(...) to enable S2"
+            )
+        with self.tracer.span(
+            "tool.search_rewritten",
+            SpanKind.TOOL,
+            **{
+                "tool.top_k": top_k,
+                "tool.base_item": item_id,
+                "tool.excluded": len(tuple(exclude)),
+            },
+        ) as span:
+            result = self._rewriter.search(
+                ComposedQuery(base_item_id=item_id, feedback=feedback),
+                top_k=top_k,
+                exclude=exclude,
+            )
+            span.set(
+                **{
+                    "tool.results": len(result),
+                    "tool.strategy": result.strategy,
+                    # The rewritten query is S2's actual decision, the way the
+                    # base item is S1's. D37 cost a pilot's worth of diagnosis
+                    # because the equivalent attribute did not exist.
+                    "tool.rewrite": self._rewriter.last_rewrite,
+                }
+            )
             return result
 
     def get_item_details(self, item_ids: Sequence[str]) -> dict[str, dict]:
