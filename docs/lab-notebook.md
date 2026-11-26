@@ -12,6 +12,56 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: S3 (Rocchio) beats S1 and S2 at 350x less cost -- and not for the reason it was tried
+- Question: S1 adds and S2 rewrites; neither can express absence (D41, and D31 at the slot
+  layer). Rocchio is the only strategy with a subtraction term. Does it rescue negation?
+- Setup: `eval/rocchio_probe.py`, the same 400 mined pairs as S2, same 160/240 split, same
+  `score_queries`, seed 17, embeddings `fashion`. Round one is S1 at the tuned alpha; the
+  top 10 are labelled and round two is
+  `normalize(q_s1 + beta*centroid(liked) - gamma*centroid(disliked))`. gamma and beta tuned
+  on dev (best 0.50/0.75), each arm given its own tuning so none is handicapped.
+- **The labels are an oracle on purpose.** The attribute store is asked which of the ten
+  still carry the value being moved away from. That is better information than a shopper
+  glancing at a photo, and it is the point: this is the best case. If the mechanism cannot
+  win here, no amount of feedback-capture work would have rescued it.
+
+- **Result (held out, 240 pairs).** `eval/runs/s3-rocchio.json`.
+
+  | strategy | new@10 | old@10 | cons@10 | clean@10 | s/query |
+  |---|---|---|---|---|---|
+  | S1 | 0.450 | 0.408 | 0.115 | 0.098 | 0.0021 |
+  | drop-and-slide | 0.539 | 0.221 | 0.130 | 0.125 | 0.0021 |
+  | S3 negative only | 0.557 | 0.256 | 0.125 | 0.112 | 0.0028 |
+  | S3 positive only | 0.594 | 0.279 | 0.151 | 0.137 | 0.0028 |
+  | **S3 full Rocchio** | **0.683** | **0.105** | **0.150** | **0.145** | **0.0028** |
+
+  Paired on cons@10: S3 - S1 **+0.035 [+0.020, +0.050]** (68W/18L); S3 - drop-and-slide
+  **+0.020 [+0.007, +0.033]**. For comparison S2 scored 0.141 cons@10 at 0.973 s/query, so
+  **S3 edges S2 at roughly 350x less cost** -- 0.7 ms over S1, against a model call.
+
+- **It does not win for the reason it was tried.** The positive-only arm scores 0.151 and
+  the full form 0.150: `S3 - S3-positive-only` is **-0.001 [-0.013, +0.011]**. All of the
+  cons@10 gain is "more like the ones you kept". The subtraction contributes nothing to it.
+- **But the subtraction is the only thing that ever removed the old value**: old@10 0.408 ->
+  0.105, a 74% cut, where S1, S2 and the positive term all leave it between 0.22 and 0.41.
+  Negation *is* solvable in embedding space. It was never solvable in text.
+- **The eleventh measurement fault, found by taking the result seriously.** cons@10 asks
+  whether a shoe has everything wanted; it never asks whether it still has the thing the
+  shopper asked to be rid of, because a Zappos shoe can list Pull-on *and* Zip. So the
+  headline metric of this whole project is **structurally blind to negation** -- the one
+  thing a negative term exists to do. Added `clean_at_10` (cons@10 with absence required):
+  on it, negative-only *does* separate from S1, **+0.015 [+0.006, +0.025]**, where on
+  cons@10 it did not. The strategy had not failed; the metric could not see it.
+- **The catch that decides what to build.** The winning arm needs *positive* labels -- which
+  shoes the shopper liked. Spoken feedback like "but with a zipper" is negative information,
+  and the negative-only arm does **not** beat drop-and-slide (cons@10 -0.007
+  [-0.016, +0.003]). So S3's value is reachable only with an affordance the product does not
+  have: "more like this one", not "not like those".
+- What it means / next step: recorded as D45. S3 is worth landing, but as *positive*
+  relevance feedback, which is a different feedback-capture job from the negation thread
+  that motivated it -- and `clean_at_10` should be reported beside cons@10 from here on,
+  because four strategies have now been compared on a metric that could not see negation.
+
 ## 2026-11-26: D43 applied, and a tenth fault that ran the other way
 - Question: what changes in the code once the gate has failed?
 - Setup: commit after 0754c17, 395 tests.
