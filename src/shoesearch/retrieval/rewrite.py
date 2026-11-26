@@ -47,14 +47,31 @@ from shoesearch.retrieval.search import SearchResult, TextToImageSearcher
 #: about an absent attribute invites the model to invent one.
 DESCRIBED_SLOTS = ("gender", "sub_category", "category", "material", "closure", "toe_style")
 
+#: The replacement instruction is the whole prompt. The first version said
+#: "the one above with that change made, and everything else kept", and the
+#: model read that as *add* rather than *replace*: asked for a zipper on a
+#: pull-on boot it wrote "pull-on closure with a zipper", and asked for lace-up
+#: on a pull-on it wrote "lace-up closure, pull-on style". The contradiction
+#: goes straight into the embedding, and the metric that catches it is
+#: ``old@10`` -- whether the results still carry the value the shopper asked to
+#: move *away* from. S2 scored 0.448 there against S1's 0.408: worse at
+#: leaving the old value behind, while winning overall on the full constraint
+#: set. Found by reading the rewrites, not the aggregates.
 REWRITE_PROMPT = """A shopper is looking at this shoe:
 {attributes}
 
 They said: "{feedback}"
 
-Describe the shoe they want now: the one above with that change made, and
-everything else kept. One short line, the way a shopper would say it, no more
-than about 20 words. Do not invent details they did not ask for.
+Describe the shoe they want now.
+
+Apply their change by **replacing** the old value, not by adding to it. If
+they ask for a zipper and this shoe is pull-on, the shoe they want has a
+zipper and is **not** pull-on -- do not mention pull-on at all. Keep every
+attribute they did not mention.
+
+Write a plain description of the new shoe, not an instruction.
+Do not use the words "but" or "instead", and do not mention the old shoe.
+One short line, no more than about 20 words. Do not invent details.
 
 Reply with only the description.
 """

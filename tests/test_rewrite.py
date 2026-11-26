@@ -282,3 +282,17 @@ def test_s2_without_a_rewriter_raises_rather_than_quietly_doing_s1() -> None:
     tools = make_tools(with_rewriter=False)
     with pytest.raises(RuntimeError, match="RewriteSearcher"):
         tools.search_rewritten("item-003", "but in suede")
+
+
+def test_the_prompt_demands_replacement_not_addition() -> None:
+    """The defect the first 400-pair run exposed, found by reading rewrites.
+
+    Asked for a zipper on a pull-on boot, the model wrote "pull-on closure
+    with a zipper"; asked for lace-up, "lace-up closure, pull-on style". The
+    contradiction goes straight into the embedding. ``old@10`` is the metric
+    that catches it -- S2 scored 0.448 there against S1's 0.408, worse at
+    leaving the old value behind -- and no aggregate said why.
+    """
+    assert "replacing" in REWRITE_PROMPT
+    assert "not by adding" in REWRITE_PROMPT
+    assert '"but" or "instead"' in REWRITE_PROMPT, "the model echoed 'but X instead'"

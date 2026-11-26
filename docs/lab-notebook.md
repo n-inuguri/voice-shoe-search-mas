@@ -12,6 +12,68 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: S2 beats S1 by a little and costs ~485x — and the prompt fix that should have helped did not
+- Question: does the LLM rewrite (S2) beat embedding composition (S1)? H2. `alpha_sweep`
+  brackets S1 with two degenerate cases that both fail for opposite reasons; neither is a
+  serious competitor. S2 is the strong text baseline that sweep deliberately left out.
+- Setup: 400 mined base/target pairs (one attribute differs), stratified by slot, seed 17,
+  split 160 dev / 240 held-out. Embeddings `fashion`, S1 at the configured alpha, S2 rewriting
+  through `qwen3:8b` via the router. Scored with `alpha_sweep.score_queries`, so every number
+  is commensurable with the S1 numbers already on the record. Headline **cons@10**: what
+  fraction of the top 10 satisfy the *whole* refined request. Paired by bootstrapping the
+  per-query difference -- cons@10 is a fraction of the top ten, so a sign test would throw
+  away most of the signal. `eval/strategy_compare.py`, commit bf8d3ac.
+- **Result (held-out, corrected prompt):**
+
+  | strategy | r@50 | new@10 | old@10 | **cons@10** | s/query |
+  | --- | --- | --- | --- | --- | --- |
+  | image-only (alpha=0) | 0.100 | 0.140 | 0.675 | 0.048 | 0.002 |
+  | text-only | 0.033 | 0.697 | 0.119 | 0.034 | 0.002 |
+  | **S1** | 0.142 | **0.450** | **0.408** | 0.115 | **0.002** |
+  | **S2** | 0.146 | 0.393 | 0.443 | **0.141** | 0.973 |
+
+  - **S2 wins on cons@10, and the direction is robust:** four paired measurements (2 splits x
+    2 prompt versions) are *all* positive and all exclude zero -- dev +0.036 and +0.046,
+    held-out +0.034 and +0.026. The held-out margin after the fix is +0.026 [+0.002, +0.050],
+    which only just clears zero, so the honest claim is **a small consistent gain, not a
+    decisive one**.
+  - **It costs ~485x.** 0.973 s against 0.002 s per query. Affordable online -- a turn already
+    costs 2.7 s against an 8 s budget -- but it means a tie would have been a loss, and a 23%
+    relative gain has to be read next to a three-order-of-magnitude cost.
+  - **S2 does not win the way you would guess.** S1 is *better* at getting the attribute the
+    shopper asked for (new@10 0.450 against 0.393). S2 wins by preserving the **unchanged**
+    attributes, which it writes out explicitly where S1 has to carry them implicitly through
+    the image embedding. A real asymmetry: S2 reads recorded metadata, S1 reads the photograph.
+- **The part worth keeping: the prompt fix that should have helped did not.**
+  - Reading the rewrites (not the aggregates) showed the model was **adding** the new attribute
+    rather than replacing the old: `'but with a zipper'` -> *"pull-on closure with a zipper"*,
+    `'but with a lace up'` -> *"lace-up closure, pull-on style"*. It also echoed the shopper's
+    "but ... instead" into what is supposed to be a description.
+  - The prompt was corrected to demand replacement explicitly, and **the rewrites genuinely
+    changed** -- the contradictions are gone from the examples, and "pull-on" is simply absent
+    where it used to be contradicted.
+  - **The metric did not follow.** old@10 moved 0.448 -> 0.443 on held-out. cons@10 went *up*
+    on dev (0.148 -> 0.158) and *down* on held-out (0.149 -> 0.141): opposite signs, so the
+    fix did not demonstrably change performance at all.
+  - **Why, and this is the finding:** you cannot express "not X" to a CLIP text encoder by
+    omitting X. Deleting "pull-on" from the query does not remove pull-on shoes from the
+    results, because the rest of the description -- knee-high, leather, boot -- still selects a
+    neighbourhood where pull-on is common. The catalogue's attributes are correlated, and the
+    encoder has no way to represent an absence. Note text-only has the *lowest* old@10 (0.119)
+    precisely because it mentions no base attributes at all.
+  - **This is the second time this project has hit the same wall at a different layer.** V0's
+    slot extractor could not represent negation and wrote the rejected value into the slot
+    (D31, 24.6% of turns). S2 can say the words perfectly and still cannot make the embedding
+    mean them. The limitation is not in the parser or the prompt; it is that a single dense
+    vector has no syntax for "without".
+- What it means / next step: S2 is worth having and is now reachable from the shared tools
+  (`search_rewritten`, traced, with the rewrite recorded as a span attribute the way D37 taught
+  us to record the base item). Both prompt versions stay on the record -- the first is the
+  honest first measurement, on the D31 and D37 precedent. **It does not yet bear on the
+  multi-agent question:** S2 is a shared tool, available to V1 exactly as much as to V2 and V3,
+  which is the re-validation D40 sequences next. The negation finding is the more valuable
+  result and belongs in the report regardless of how that run comes out.
+
 ## 2026-11-26: D38 applied — V3 ships with four roles
 - Change: the intent agent is defaulted off. `V3` is now talker, preference, retrieval and
   critic; `V3-full` reproduces the five-role team. Commit follows this entry; 357 tests pass.
