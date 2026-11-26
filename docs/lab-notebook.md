@@ -12,6 +12,28 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: are the two free roles still free together? (prediction, run in flight)
+- Question: the ablation found `no-talker` and `no-intent` each cost nothing in accuracy.
+  Roles can interact, so "free separately" does not entail "free together". `V3-no-talker-intent`
+  drops both, leaving three LLM agents -- preference, retrieval, critic -- with a fixed reply
+  standing in for the talker and the top-hit rule for intent.
+- Setup: identical to the five lesions. 60 sessions, 20 dev targets x 3 seeds, same (target,
+  seed) grid, `qwen3:8b` x3, LLM shopper, `--agent-backend ollama`. Started 09:56, commit 1ab0df2,
+  `eval/runs/ablation-v3-no-talker-intent.json`.
+- **Prediction, written before the numbers:** it lands on `no-intent`'s figures -- satisfied@1
+  0.733, satisfied@5 0.967, roughly 29 calls per session -- because `no-talker` was identical to
+  full V3 *turn for turn*, not merely equal in score, so removing it alongside intent should
+  perturb nothing. A result away from that means the two roles interact, which nothing in the
+  single-role runs could have shown.
+- **What this run is not.** It is **not** D38's configuration. D38 proposes dropping intent and
+  keeping the talker, which is `no-intent`, already measured at 0.733 / 0.967 on 36.4 calls.
+  Dropping the talker as well gives up the ~335 ms to first speech that D35 says is the only
+  thing it buys, and satisfied@k cannot see that cost. So a good result here is **not** an
+  argument for shipping this configuration -- it is a check that the two lesions are additive.
+  (I said in conversation that D38 was "extrapolated rather than measured". That was wrong, and
+  correcting it is the reason this distinction is written down rather than left implicit.)
+- Result: pending.
+
 ## 2026-11-25/26: V3 ablation — the critic does the work, the intent agent is dead weight,
 and my pre-registered prediction about composition was wrong
 - **This entry was committed while the run was still going**, deliberately. The V3 result
