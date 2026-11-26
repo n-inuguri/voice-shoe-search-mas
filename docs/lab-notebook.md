@@ -62,6 +62,45 @@ Entry template:
   that motivated it -- and `clean_at_10` should be reported beside cons@10 from here on,
   because four strategies have now been compared on a metric that could not see negation.
 
+## 2026-11-26: S3's labels were never an oracle, and it ships without feedback capture
+- Question: S3's win comes from the positive term, and a voice session produces almost no
+  positive feedback -- across 1,304 shopper turns in the re-validation, 33.1% carry negation,
+  0.5% point at a specific shoe and **0.0% do both**. So where would `liked` come from?
+- **The premise was wrong, and I had written it into D45.** The labels were called an oracle
+  because they are read from the attribute store. But the attribute store *is the catalogue*,
+  and the serving system has it. The only genuine oracle in this probe is the hidden target.
+  At serve time the system knows what it just showed and knows its own catalogue, so once the
+  request is parsed into a slot and a value it can label the ten itself. **The shopper is
+  never asked anything.** No affordance, no capture, no change to the voice loop.
+- Setup: new arm `s3_parsed` in `eval/rocchio_probe.py`. Labels come from **V0's rule
+  parser** on the feedback text, not from the mined pair, so a misparse propagates; and
+  *disliked* is everything failing the request rather than only what carries the old value,
+  which sweeps in shoes whose slot is blank. Harder than the oracle arm on both counts.
+
+- **Result (held out, 240 pairs).** cons@10 **0.157** -- the best arm measured, above the
+  oracle's 0.150 and S2's 0.141.
+
+  | paired on cons@10 | delta | |
+  |---|---|---|
+  | s3_parsed - S1 | **+0.042 [+0.028, +0.056]** | 59W/7L |
+  | s3_parsed - drop-and-slide *(given perfect labels)* | **+0.027 [+0.012, +0.043]** | 56W/33L |
+  | s3_parsed - s3_rocchio *(perfect labels)* | +0.007 [-0.006, +0.022] | no difference |
+
+- **Perfect labels are worth nothing.** The serve-time arm matches the oracle arm. The
+  conservative comparison is the second row: S3 with *parsed* labels against drop-and-slide
+  with *perfect* ones, and S3 still separates.
+- V0's parser found the changed slot in 240/240 pairs, but **60 of 240 parsed to nothing** --
+  `Slots` has no `toe_style`, so that feedback yields no constraint and S3 falls back to S1.
+  The win survives a quarter of turns doing nothing.
+- The parsed arm is worse at *removing* the old value: old@10 0.215 against the oracle's
+  0.105, and on clean@10 it does not separate from drop-and-slide (+0.010 [-0.003, +0.022]).
+  "Fails the request" is a blunter negative than "carries the old value". The cons@10 win is
+  real; the negation win needs the sharper rule, which does need the old value identified.
+- What it means / next step: S3 lands with **no feedback-capture prerequisite**, which has
+  been attached to it since D40. `SessionState.liked`/`disliked` stay unused for now; the
+  labels are derived per turn from `last_results` and the parse. D45 amended; D46 records the
+  build. Remaining work is the tool, the metric and a harness run -- about a day, not three.
+
 ## 2026-11-26: D43 applied, and a tenth fault that ran the other way
 - Question: what changes in the code once the gate has failed?
 - Setup: commit after 0754c17, 395 tests.

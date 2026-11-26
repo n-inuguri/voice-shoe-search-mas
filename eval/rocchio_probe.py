@@ -70,6 +70,7 @@ from eval.composed_queries import (  # noqa: E402
 from eval.metrics import bootstrap_ci  # noqa: E402
 from eval.query_sets import ItemAttributes, load_attributes  # noqa: E402
 from eval.strategy_compare import paired_difference  # noqa: E402
+from shoesearch.agents.v0_pipeline import Vocabulary, extract_slots  # noqa: E402
 from shoesearch.config import Config, load_config  # noqa: E402
 from shoesearch.retrieval.compose import ComposedSearcher, compose_s1  # noqa: E402
 from shoesearch.retrieval.search import ImageIndex  # noqa: E402
@@ -108,6 +109,45 @@ def label(
         elif item.satisfies(query.changed_slot, query.changed_to):
             liked.append(item_id)
     return disliked, liked
+
+
+def label_from_parse(
+    query: ComposedEvalQuery,
+    shown: Sequence[str],
+    attributes: dict[str, ItemAttributes],
+    vocabulary: Vocabulary,
+) -> tuple[list[str], list[str], bool]:
+    """Labels a live turn could actually produce, with no shopper input.
+
+    This is the correction to how the first run of this probe was described.
+    The oracle was only ever needed for the *hidden target*; the labels are
+    not an oracle at all. At serve time the system knows what it just showed
+    and it knows its own catalogue, so once the request is parsed into a slot
+    and a value it can say which of the ten satisfy it. The shopper is not
+    asked anything.
+
+    Two differences from the oracle version, both of which make this harder:
+    the slot and value come from V0's rule parser rather than from the mined
+    pair, so a misparse propagates; and *disliked* is everything that fails
+    the request rather than only what carries the old value, which sweeps in
+    shoes whose slot is simply blank.
+
+    Returns the two label sets and whether the parse found the right slot.
+    """
+    slots = extract_slots(query.feedback, vocabulary).filled()
+    if not slots:
+        return [], [], False
+    correct = query.changed_slot in slots
+    liked, disliked = [], []
+    for item_id in shown:
+        item = attributes.get(item_id)
+        if item is None:
+            continue
+        if all(item.satisfies(slot, [value]) for slot, value in slots.items()):
+            liked.append(item_id)
+        else:
+            disliked.append(item_id)
+    return liked, disliked, correct
 
 
 def round_one(
@@ -277,6 +317,7 @@ def run_split(
     beta: float,
     gamma_neg: float,
     beta_pos: float,
+    vocabulary: Vocabulary,
     config: Config,
 ) -> dict:
     depth = max(ks)
@@ -307,6 +348,23 @@ def run_split(
         started = time.perf_counter()
         arms[name] = rocchio(index, queries, vectors, labels, depth, **kwargs)
         timings[name] = s1_seconds + (time.perf_counter() - started) / max(1, len(queries))
+    # The arm that decides whether S3 ships: labels derived at serve time
+    # from the parse and the catalogue, with nobody asked anything.
+    parsed = [
+        label_from_parse(q, r[:SHOWN], attributes, vocabulary)
+        for q, r in zip(queries, s1_ranked, strict=True)
+    ]
+    found = sum(1 for _, _, ok in parsed)
+    silent = sum(1 for liked, disliked, _ in parsed if not liked and not disliked)
+    print(
+        f"    V0's parser found the changed slot in {found}/{len(queries)} "
+        f"({found / len(queries) * 100:.0f}%); {silent} turns parsed to nothing at all"
+    )
+    parsed_labels = [(d, lk) for lk, d, _ in parsed]
+    started = time.perf_counter()
+    arms["s3_parsed"] = rocchio(index, queries, vectors, parsed_labels, depth, gamma, beta)
+    timings["s3_parsed"] = s1_seconds + (time.perf_counter() - started) / max(1, len(queries))
+
     started = time.perf_counter()
     arms["s1_backfill"] = backfill(s1_ranked, labels, depth)
     timings["s1_backfill"] = s1_seconds + (time.perf_counter() - started) / max(1, len(queries))
@@ -315,7 +373,9 @@ def run_split(
     for name, ranked in arms.items():
         scores[name], means[name] = summarise(name, queries, ranked, attributes, ks)
 
-    order = ("s1", "s1_backfill", "s3_neg", "s3_neg_excl", "s3_pos", "s3_rocchio")
+    order = (
+        "s1", "s1_backfill", "s3_neg", "s3_neg_excl", "s3_pos", "s3_rocchio", "s3_parsed",
+    )
     print(
         f"\n    {'strategy':<13} {'r@10':>6} {'new@10':>7}"
         f" {'old@10':>7} {'cons@10':>8} {'clean@10':>9} {'s/query':>8}"
@@ -345,6 +405,12 @@ def run_split(
         # and does the subtraction add anything once you have positives?
         ("s3_rocchio", "s1_backfill"),
         ("s3_rocchio", "s3_pos"),
+        # Serve-time labels against S1, against drop-and-slide given *perfect*
+        # labels, and against the oracle arm -- the last being what imperfect
+        # parsing costs.
+        ("s3_parsed", "s1"),
+        ("s3_parsed", "s1_backfill"),
+        ("s3_parsed", "s3_rocchio"),
     ):
         d = paired_difference(scores[left][HEADLINE], scores[right][HEADLINE], seed=config.seed)
         comparisons[f"{left}_minus_{right}"] = d
@@ -356,7 +422,12 @@ def run_split(
         )
 
     print("\n    paired on clean_at_10 -- the same question with absence required:")
-    for left, right in (("s3_rocchio", "s3_pos"), ("s3_rocchio", "s1_backfill"), ("s3_neg", "s1")):
+    for left, right in (
+        ("s3_rocchio", "s3_pos"),
+        ("s3_rocchio", "s1_backfill"),
+        ("s3_neg", "s1"),
+        ("s3_parsed", "s1_backfill"),
+    ):
         d = paired_difference(scores[left]["clean_at_10"], scores[right]["clean_at_10"],
                               seed=config.seed)
         comparisons[f"clean:{left}_minus_{right}"] = d
@@ -375,6 +446,10 @@ def run_split(
         "beta": beta,
         "gamma_neg": gamma_neg,
         "beta_pos": beta_pos,
+        "parse": {
+            "found_changed_slot": found,
+            "parsed_to_nothing": silent,
+        },
         "labels": {
             "median_rejected": statistics.median(rejected),
             "median_kept": statistics.median(kept),
@@ -399,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     attributes = load_attributes(config)
+    vocabulary = Vocabulary.from_catalogue(config)
     queries = build_composed(attributes, count=args.pairs, seed=config.seed)
     dev, held_out = split_dev_held_out(queries, seed=config.seed)
     print(f"composed pairs: {len(queries)}  ({len(dev)} dev, {len(held_out)} held out)")
@@ -423,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
     reports = [
         run_split(
             name, split, index, composed, attributes, ks, alpha,
-            gamma, beta, gamma_neg, beta_pos, config,
+            gamma, beta, gamma_neg, beta_pos, vocabulary, config,
         )
         for name, split in (("dev", dev), ("held_out", held_out))
     ]
