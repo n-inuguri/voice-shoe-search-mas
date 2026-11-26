@@ -39,6 +39,7 @@ from eval.targets import (  # noqa: E402
     save_targets,
     split_dev_held_out,
 )
+from shoesearch.agents.toolmenu import SEARCH_ONLY  # noqa: E402
 from shoesearch.agents.tools import CatalogueTools  # noqa: E402
 from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary  # noqa: E402
 from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
@@ -63,9 +64,15 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
     until this is ``ollama`` *and* the shopper is an LLM: with either half
     faked, the comparison measures the stand-in.
     """
+    def roles_for(variant: str):  # noqa: ANN001, ANN202
+        """``V1-no-refinement`` and ``V2-no-refinement`` are the two-tool
+        agents every V1 and V2 number through M2 was measured on. Plain names
+        get the full menu, so the comparison is about architecture (D42)."""
+        return SEARCH_ONLY if variant.endswith("-no-refinement") else None
+
     if name == "V0":
         return V0Pipeline(tools, vocabulary, top_k=config.retrieval.top_k)
-    if name == "V1":
+    if name in ("V1", "V1-no-refinement"):
         if backend == "ollama":
             from shoesearch.llm.ollama import OllamaBackend
 
@@ -76,8 +83,10 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             )
         else:
             router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
-        return V1Agent(tools, router, config.retrieval.top_k)
-    if name == "V2":
+        # S2 bills its model call to the architecture that chose it.
+        tools.attach_rewriter(router)
+        return V1Agent(tools, router, config.retrieval.top_k, tool_names=roles_for(name))
+    if name in ("V2", "V2-no-refinement"):
         # Two roles, two models: a small talker and the full reasoner. With
         # the fake backend both roles share one stand-in, which exercises the
         # wiring but measures nothing about the split.
@@ -94,7 +103,8 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
                 "reasoner": FakeLLM(handler=fake_handler),
             }
         router = ModelRouter(backends, default="reasoner", tracer=tracer)
-        return V2TalkerReasoner(tools, router, config.retrieval.top_k)
+        tools.attach_rewriter(router, role="reasoner")
+        return V2TalkerReasoner(tools, router, config.retrieval.top_k, tool_names=roles_for(name))
     if name == "V3" or name == "V3-full" or name.startswith("V3-no-"):
         # ``V3-no-critic``, ``V3-no-preference`` and so on: the ablation. The
         # switched-off role still gets a backend entry, because an ablation
@@ -130,6 +140,7 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             shared = FakeLLM(handler=fake_handler)
             backends = dict.fromkeys(V3_ROLES, shared)
         router = ModelRouter(backends, default="retrieval", tracer=tracer)
+        tools.attach_rewriter(router)
         return V3SpecialistTeam(tools, router, config.retrieval.top_k, roles=roles)
     raise ValueError(f"unknown architecture {name!r}")
 

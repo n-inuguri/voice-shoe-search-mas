@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -32,14 +32,14 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
+from shoesearch.agents.toolmenu import ALL_TOOLS, menu_text, run_tool
 from shoesearch.agents.tools import SearchTools
 from shoesearch.llm.router import ModelRouter
 
 TOOL_PROMPT = """You help a shopper find shoes. Choose one tool for this turn.
 
 Tools:
-  search_text(query: str)      - find shoes matching a description
-  search_similar(item_id: str) - find shoes that look like one already shown
+{tools}
 
 Conversation so far:
 {history}
@@ -139,19 +139,24 @@ class V1Agent:
     and token counts remain attributable.
     """
 
-    name = "V1"
-
     def __init__(
         self,
         tools: SearchTools,
         router: ModelRouter,
         top_k: int = 10,
         max_turns: int = 8,
+        tool_names: Sequence[str] | None = None,
     ) -> None:
         self.tools = tools
         self.router = router
         self.top_k = top_k
         self.max_turns = max_turns
+        #: Which tools this agent is offered. The default is the full menu:
+        #: a two-tool single agent against a four-tool team measures the
+        #: toolbox, not the architecture (D42). ``V1-no-refinement`` names the
+        #: two-tool agent every V1 number through M2 was measured on.
+        self.tool_names = tuple(ALL_TOOLS if tool_names is None else tool_names)
+        self.name = "V1" if set(self.tool_names) == set(ALL_TOOLS) else "V1-no-refinement"
         self.fallbacks = 0
         self._graph: Any | None = None
 
@@ -190,6 +195,7 @@ class V1Agent:
         session = state["session"]
         decision = self.router.complete(
             TOOL_PROMPT.format(
+                tools=menu_text(self.tool_names),
                 history=self._history(session),
                 shown=", ".join(session.shown[-self.top_k :]) or "none",
                 utterance=state["utterance"],
@@ -205,7 +211,7 @@ class V1Agent:
     def _run_tool_node(self, state: TurnState) -> TurnState:
         session = state["session"]
         try:
-            result = self._run_tool(state["call"], session)
+            result = self._run_tool(state["call"], session, state["utterance"])
         except (KeyError, ValueError):
             # A hallucinated item id is a tool-call error, not a crash. It is
             # one of the failure modes V1 is in the study to exhibit.
@@ -246,20 +252,14 @@ class V1Agent:
         if session.turn_number >= self.max_turns:
             yield Done(DoneReason.TURN_LIMIT)
 
-    def _run_tool(self, call: ToolCall, session: SessionState):  # noqa: ANN202
-        if call.tool == "search_similar":
-            item_id = call.arguments.get("item_id") or (session.shown[0] if session.shown else "")
-            if not item_id:
-                raise ValueError("search_similar needs an item_id")
-            return self.tools.search_similar(str(item_id), top_k=self.top_k)
-
-        if call.tool == "search_text":
-            query = call.arguments.get("query") or call.arguments.get("text") or ""
-            if not str(query).strip():
-                raise ValueError("search_text needs a query")
-            return self.tools.search_text(str(query), top_k=self.top_k)
-
-        raise ValueError(f"unknown tool {call.tool!r}")
+    def _run_tool(self, call: ToolCall, session: SessionState, utterance: str = ""):  # noqa: ANN202
+        """Shared with V2 and, in spirit, V3: tool parity is a fairness
+        requirement, so the menu and the runner live in one place (D42)."""
+        if call.tool not in self.tool_names:
+            raise ValueError(f"tool {call.tool!r} was not offered")
+        return run_tool(
+            self.tools, call.tool, call.arguments, session, utterance, top_k=self.top_k
+        )
 
     def _summarise(self, hits: list, limit: int = 5) -> str:
         """What was found, in words the model can actually repeat.

@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, TypedDict
 
 from shoesearch.agents.interface import (
@@ -60,6 +60,7 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
+from shoesearch.agents.toolmenu import ALL_TOOLS, menu_text
 from shoesearch.agents.tools import SearchTools
 from shoesearch.agents.v1_agent import ToolCall, parse_tool_call
 from shoesearch.agents.v2_talker_reasoner import TALKER_PROMPT
@@ -126,12 +127,11 @@ Reply with only the line, no preamble.
 RETRIEVAL_PROMPT = """Choose how to search for this shopper. Reply with only JSON.
 
 Tools:
-  search_text(query: str)                     - find shoes matching a description
-  search_similar(item_id: str)                - shoes that look like one already shown
-  search_composed(item_id: str, feedback: str) - take one shown shoe and change it
+{tools}
 
-Use search_composed when they want a shown shoe changed ("that one, but in
-suede"). It keeps the shoe they reacted to; search_text throws it away.
+Use search_composed or search_rewritten when they want a shown shoe changed
+("that one, but in suede"). Both keep the shoe they reacted to; search_text
+throws it away.
 
 What they want: {preference}
 Intent: {intent}   They referred to: {refers_to}
@@ -220,7 +220,12 @@ class V3SpecialistTeam:
         max_critic_retries: int = 2,
         turn_budget_s: float = 30.0,
         roles: frozenset[str] | None = None,
+        tool_names: Sequence[str] | None = None,
     ) -> None:
+        #: Same menu as V1 and V2. A team with a tool the single agent lacks
+        #: would make any gap between them a statement about the toolbox
+        #: rather than the architecture (D42).
+        self.tool_names = tuple(ALL_TOOLS if tool_names is None else tool_names)
         #: Which specialists are switched on. A switched-off role is replaced
         #: by the cheapest sensible default rather than deleted, so the
         #: ablation asks "does this model call beat a heuristic" rather than
@@ -453,6 +458,7 @@ class V3SpecialistTeam:
             )
         response = router.complete(
             RETRIEVAL_PROMPT.format(
+                tools=menu_text(self.tool_names),
                 preference=state.get("preference") or "(not recorded)",
                 intent=state.get("intent") or "new_search",
                 refers_to=state.get("refers_to") or "nothing specific",
@@ -495,6 +501,17 @@ class V3SpecialistTeam:
             if not str(feedback).strip():
                 raise ValueError("search_composed needs feedback")
             return self.tools.search_composed(
+                str(item_id), str(feedback), top_k=self.top_k, exclude=exclude
+            )
+
+        if call.tool == "search_rewritten":
+            item_id = self._base_item(args.get("item_id"), state, exclude)
+            feedback = args.get("feedback") or args.get("query") or state["utterance"]
+            if not item_id:
+                raise ValueError("no base item left to rewrite from")
+            if not str(feedback).strip():
+                raise ValueError("search_rewritten needs feedback")
+            return self.tools.search_rewritten(
                 str(item_id), str(feedback), top_k=self.top_k, exclude=exclude
             )
 

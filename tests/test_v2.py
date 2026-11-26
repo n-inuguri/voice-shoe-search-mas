@@ -26,6 +26,8 @@ class FakeTools:
         self.count = count
         self.text_queries: list[str] = []
         self.similar_to: list[str] = []
+        self.composed: list[tuple[str, str]] = []
+        self.rewritten: list[tuple[str, str]] = []
 
     def _page(self) -> SearchResult:
         return SearchResult(
@@ -37,12 +39,20 @@ class FakeTools:
             strategy="fake",
         )
 
-    def search_text(self, query: str, top_k: int = 10) -> SearchResult:
+    def search_text(self, query: str, top_k: int = 10, exclude=()) -> SearchResult:  # noqa: ANN001
         self.text_queries.append(query)
         return self._page()
 
     def search_similar(self, item_id: str, top_k: int = 10) -> SearchResult:
         self.similar_to.append(item_id)
+        return self._page()
+
+    def search_composed(self, item_id: str, feedback: str, top_k: int = 10, exclude=()) -> SearchResult:  # noqa: ANN001, E501
+        self.composed.append((item_id, feedback))
+        return self._page()
+
+    def search_rewritten(self, item_id: str, feedback: str, top_k: int = 10, exclude=()) -> SearchResult:  # noqa: ANN001, E501
+        self.rewritten.append((item_id, feedback))
         return self._page()
 
     def get_item_details(self, item_ids: list[str]) -> dict:

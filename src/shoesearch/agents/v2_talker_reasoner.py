@@ -42,7 +42,7 @@ pilots (model work over elapsed model time), consistently.
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, TypedDict
 
 from shoesearch.agents.interface import (
@@ -54,6 +54,7 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
+from shoesearch.agents.toolmenu import ALL_TOOLS, menu_text, run_tool
 from shoesearch.agents.tools import SearchTools
 from shoesearch.agents.v1_agent import ToolCall, parse_tool_call
 from shoesearch.llm.router import ModelRouter
@@ -76,8 +77,7 @@ Rules:
 REASONER_PROMPT = """You help a shopper find shoes. Choose one tool for this turn.
 
 Tools:
-  search_text(query: str)      - find shoes matching a description
-  search_similar(item_id: str) - find shoes that look like one already shown
+{tools}
 
 Conversation so far:
 {history}
@@ -117,7 +117,6 @@ class V2TalkerReasoner:
     difference in success@k attributable to the architecture.
     """
 
-    name = "V2"
 
     def __init__(
         self,
@@ -125,11 +124,15 @@ class V2TalkerReasoner:
         router: ModelRouter,
         top_k: int = 10,
         max_turns: int = 8,
+        tool_names: Sequence[str] | None = None,
     ) -> None:
         self.tools = tools
         self.router = router
         self.top_k = top_k
         self.max_turns = max_turns
+        #: Same default as V1, and for the same reason (D42).
+        self.tool_names = tuple(ALL_TOOLS if tool_names is None else tool_names)
+        self.name = "V2" if set(self.tool_names) == set(ALL_TOOLS) else "V2-no-refinement"
         self.fallbacks = 0
         self._graph: Any | None = None
 
@@ -206,6 +209,7 @@ class V2TalkerReasoner:
         """The slow half: choose a tool, run it, record what was shown."""
         decision = router.complete(
             REASONER_PROMPT.format(
+                tools=menu_text(self.tool_names),
                 history="\n".join(f"shopper: {t.text}" for t in session.turns[:-1][-4:])
                 or "(nothing yet)",
                 shown=", ".join(session.shown[-self.top_k :]) or "none",
@@ -220,25 +224,21 @@ class V2TalkerReasoner:
             call = ToolCall("search_text", {"query": utterance}, malformed=True)
 
         try:
-            result = self._run_tool(call, session)
+            result = self._run_tool(call, session, utterance)
         except (KeyError, ValueError):
             self.fallbacks += 1
             call = ToolCall("search_text", {"query": utterance}, malformed=True)
             result = self.tools.search_text(utterance, top_k=self.top_k)
         return call, result
 
-    def _run_tool(self, call: ToolCall, session: SessionState):  # noqa: ANN202
-        if call.tool == "search_similar":
-            item_id = call.arguments.get("item_id") or (session.shown[0] if session.shown else "")
-            if not item_id:
-                raise ValueError("search_similar needs an item_id")
-            return self.tools.search_similar(str(item_id), top_k=self.top_k)
-        if call.tool == "search_text":
-            query = call.arguments.get("query") or call.arguments.get("text") or ""
-            if not str(query).strip():
-                raise ValueError("search_text needs a query")
-            return self.tools.search_text(str(query), top_k=self.top_k)
-        raise ValueError(f"unknown tool {call.tool!r}")
+    def _run_tool(self, call: ToolCall, session: SessionState, utterance: str = ""):  # noqa: ANN202
+        """The same menu and runner V1 uses: tool parity is what keeps a
+        V1-versus-V2 gap about the architecture rather than the toolbox (D42)."""
+        if call.tool not in self.tool_names:
+            raise ValueError(f"tool {call.tool!r} was not offered")
+        return run_tool(
+            self.tools, call.tool, call.arguments, session, utterance, top_k=self.top_k
+        )
 
     # --- graph nodes, which only adapt the halves to LangGraph's dict state -
 

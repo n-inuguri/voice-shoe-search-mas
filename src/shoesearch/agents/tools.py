@@ -181,6 +181,19 @@ class CatalogueTools:
             span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
             return result
 
+    def attach_rewriter(self, router, role: str = "retrieval") -> None:  # noqa: ANN001
+        """Wire S2 to an architecture's own router, per session.
+
+        The router matters: S2 costs a model call, and that call belongs to
+        the architecture that chose it. Giving the rewriter a router of its
+        own would make S2 look free in exactly the rollup the comparison is
+        decided on -- the same mistake as charging the simulated shopper's
+        thinking to V0 (D28), arriving from the other direction.
+        """
+        self._rewriter = RewriteSearcher(
+            self.searcher, router, self.get_item_details, role=role
+        )
+
     def search_rewritten(
         self, item_id: str, feedback: str, top_k: int = 10, exclude: Sequence[str] = ()
     ) -> SearchResult:
