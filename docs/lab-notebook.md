@@ -12,6 +12,40 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: re-validation with S2 available — predictions, written before the run
+- Question (D40): with S2 on the menu, does any multi-agent variant beat the single agent?
+  The answer decides whether V4 routes to V2/V3 or becomes a V0/V1 router.
+- Setup: V1, V2, V3 on the dev split, 20 targets x 3 seeds = 60 sessions each, LLM shopper,
+  `--agent-backend ollama`, `qwen3:8b` thinkers and `qwen3:1.7b` talker. **All three offered
+  the same four tools (D42)**: `search_text`, `search_similar`, `search_composed` (S1) and
+  `search_rewritten` (S2). V0 is not re-run -- it has no tools and no model call, so its
+  numbers cannot move; the pilot's V0 is reused for pairing. Commit d399416.
+- **Why parity had to come first.** Through M2 only V3 could reach S1, so the V1-versus-V3
+  comparison was already partly about the toolbox. Giving S2 to V3 alone would have produced
+  a V3 win that said nothing about multi-agent at all. This is the fourth time in M2 that
+  getting the apparatus right has been most of the work.
+- **The pre-registered gate (D40), unchanged:** V4-as-specified is justified only if some
+  variant beats V1 paired at k=1 or k=5 with p < 0.05. Otherwise V4 is a V0/V1 router or is
+  dropped.
+- **Predictions:**
+  - **No variant beats V1, and the gate fails.** This is the same prediction as D40 and the
+    reasoning is unchanged: S2 is a *shared* tool, so it lifts whoever picks it well, and the
+    ablation already showed strategy was not what separated V3 from V1 -- `no-retrieval`
+    forced V1's strategy onto V3 and V3 got *worse*.
+  - **V1 improves against its own M2 number**, because it has gained two tools it never had.
+    If it does, the honest reading is that part of M2's "V1 ties V3" was V1 fighting with one
+    hand tied, and the correct baseline was always the four-tool agent.
+  - **V2 still ties V1 exactly.** Its talker cannot touch retrieval, and parity does not change
+    that. This is the apparatus control again: a V2 that *stops* tying V1 means the wiring
+    changed something it should not have.
+  - **The ceiling binds.** V1 is at 0.967 satisfied@5 with easy and medium both 1.000, so
+    almost all of the headroom is at k=1 and on the hard band. Read those two; satisfied@5 can
+    barely move.
+  - **S2 will be picked, but not often, and cost will rise.** The retrieval agent used
+    `search_similar` once in 432 turns when it had three tools; a fourth that needs a base item
+    and a feedback phrase is not obviously easier to choose.
+- Result: pending.
+
 ## 2026-11-26: S2 beats S1 by a little and costs ~485x — and the prompt fix that should have helped did not
 - Question: does the LLM rewrite (S2) beat embedding composition (S1)? H2. `alpha_sweep`
   brackets S1 with two degenerate cases that both fail for opposite reasons; neither is a
