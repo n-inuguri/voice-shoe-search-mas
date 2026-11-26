@@ -42,6 +42,10 @@ TOOL_MENU: dict[str, str] = {
         "search_rewritten(item_id: str, feedback: str) "
         "- describe one shown shoe changed, then search for that"
     ),
+    "search_relevance": (
+        "search_relevance(item_id: str, feedback: str) "
+        "- change one shown shoe, using the whole page to judge what fits"
+    ),
 }
 
 #: What V1 and V2 were measured with through M2: no way to refine a shown shoe.
@@ -50,8 +54,8 @@ SEARCH_ONLY: tuple[str, ...] = ("search_text", "search_similar")
 #: The full menu, which the re-validation gives every architecture.
 ALL_TOOLS: tuple[str, ...] = tuple(TOOL_MENU)
 
-#: The two that act on a shown shoe rather than starting afresh.
-REFINEMENT_TOOLS: tuple[str, ...] = ("search_composed", "search_rewritten")
+#: The three that act on a shown shoe rather than starting afresh.
+REFINEMENT_TOOLS: tuple[str, ...] = ("search_composed", "search_rewritten", "search_relevance")
 
 #: What the single-agent variants ship with.
 #:
@@ -134,6 +138,15 @@ def run_tool(
         feedback = arguments.get("feedback") or arguments.get("query") or utterance
         if not str(feedback).strip():
             raise ValueError(f"{tool} needs feedback")
+        if tool == "search_relevance":
+            # S3 judges the page, so it needs the page. Last turn's results
+            # are what the shopper is reacting to; ``shown`` accumulates
+            # every result of the session and would drag in shoes they have
+            # long since moved past.
+            page = [hit.item_id for hit in session.last_results] or list(session.shown[:top_k])
+            return tools.search_relevance(
+                str(item_id), str(feedback), page, top_k=top_k, exclude=exclude
+            )
         runner = tools.search_composed if tool == "search_composed" else tools.search_rewritten
         return runner(str(item_id), str(feedback), top_k=top_k, exclude=exclude)
 

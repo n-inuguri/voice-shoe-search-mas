@@ -138,3 +138,73 @@ def test_the_shipped_weights_are_the_ones_the_probe_tuned() -> None:
     assert (DEFAULT_BETA, DEFAULT_GAMMA) == (0.75, 0.5)
     searcher = RocchioSearcher(index())
     assert (searcher.beta, searcher.gamma) == (DEFAULT_BETA, DEFAULT_GAMMA)
+
+
+# --- labelling the page, which is what removed the capture prerequisite -----
+
+
+ROWS = {
+    "zip": {"closure": "Zipper"},
+    "pull": {"closure": "Pull-on"},
+    "both": {"closure": "Pull-on;Zipper"},
+    "blank": {"closure": None},
+    "lace": {"closure": "Lace up"},
+}
+
+
+def test_a_semicolon_joined_row_is_several_values() -> None:
+    """SQLite rows store 'Men;Women' as one string; tests and the eval set
+    pass lists. Both reach this code."""
+    from shoesearch.retrieval.rocchio import slot_values
+
+    assert slot_values(ROWS["both"], "closure") == ["Pull-on", "Zipper"]
+    assert slot_values({"closure": ["Zipper"]}, "closure") == ["Zipper"]
+    assert slot_values(ROWS["blank"], "closure") == []
+    assert slot_values(None, "closure") == []
+
+
+def test_the_blunt_rule_dislikes_everything_that_fails_the_request() -> None:
+    from shoesearch.retrieval.rocchio import label_shown
+
+    liked, disliked = label_shown(list(ROWS), ROWS, {"closure": "Zipper"})
+    assert liked == ["zip", "both"]
+    assert disliked == ["pull", "blank", "lace"]
+
+
+def test_the_sharp_rule_dislikes_only_what_carries_the_old_value() -> None:
+    """Narrower, and measurably worse: it marks 2.6 shoes a turn against
+    3.8, and the smaller set makes a noisier centroid. Off by default."""
+    from shoesearch.retrieval.rocchio import label_shown
+
+    liked, disliked = label_shown(
+        list(ROWS), ROWS, {"closure": "Zipper"}, base_row=ROWS["pull"], sharp=True
+    )
+    assert liked == ["zip", "both"]
+    assert disliked == ["pull"]  # not "blank", not "lace"
+
+
+def test_a_shoe_listing_both_values_counts_as_liked() -> None:
+    """It satisfies the request. Whether it should *also* be pushed away
+    from for keeping the old value is the question clean@10 asks and the
+    sharp rule answers; the blunt rule deliberately does not."""
+    from shoesearch.retrieval.rocchio import label_shown
+
+    liked, _ = label_shown(["both"], ROWS, {"closure": "Zipper"})
+    assert liked == ["both"]
+
+
+def test_an_unparseable_request_labels_nothing_so_s3_degrades_to_s1() -> None:
+    """V0's parser found no constraint at all on 60 of 240 held-out turns.
+    The right floor there is S1, not an empty or arbitrary centroid."""
+    from shoesearch.retrieval.rocchio import label_shown
+
+    assert label_shown(list(ROWS), ROWS, {}) == ([], [])
+
+
+def test_an_item_with_no_catalogue_row_is_skipped_not_disliked() -> None:
+    """Absent ground truth is not evidence against a shoe."""
+    from shoesearch.retrieval.rocchio import label_shown
+
+    liked, disliked = label_shown(["zip", "ghost"], ROWS, {"closure": "Zipper"})
+    assert liked == ["zip"]
+    assert disliked == []

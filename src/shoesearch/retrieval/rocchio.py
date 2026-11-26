@@ -27,11 +27,12 @@ Costs one index search and no model call: about 0.7 ms more than S1.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from shoesearch.catalogue.db import split_values
 from shoesearch.config import Config
 from shoesearch.retrieval.search import ImageIndex, SearchResult
 
@@ -59,6 +60,81 @@ class RelevanceQuery:
     @property
     def has_feedback(self) -> bool:
         return bool(self.liked) or bool(self.disliked)
+
+
+def slot_values(row: Mapping[str, object] | None, slot: str) -> list[str]:
+    """One attribute of a catalogue row as a list, however it is stored.
+
+    ``fetch_items`` hands back raw SQLite rows, where a multi-valued slot is
+    a semicolon-joined string ("Men;Women"), while tests and the eval set
+    hand back lists. Both arrive here.
+    """
+    if row is None:
+        return []
+    value = row.get(slot)
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return split_values(value)
+    if isinstance(value, Sequence):
+        return [str(v) for v in value if str(v).strip()]
+    return [str(value)]
+
+
+def satisfies(row: Mapping[str, object] | None, slot: str, wanted: Sequence[str]) -> bool:
+    """Case-folded overlap, matching how the eval set judges a result.
+
+    An empty ``wanted`` is satisfied by anything, which keeps "the parse
+    found nothing for this slot" from silently rejecting the catalogue.
+    """
+    want = {str(v).casefold() for v in wanted if str(v).strip()}
+    if not want:
+        return True
+    return bool({v.casefold() for v in slot_values(row, slot)} & want)
+
+
+def label_shown(
+    shown: Sequence[str],
+    rows: Mapping[str, Mapping[str, object]],
+    wanted: Mapping[str, str],
+    base_row: Mapping[str, object] | None = None,
+    sharp: bool = False,
+) -> tuple[list[str], list[str]]:
+    """Judge the shoes on screen without asking the shopper anything.
+
+    This is what removed S3's feedback-capture prerequisite. The serving
+    system knows what it just showed and it owns the catalogue, so once the
+    request is parsed into slots and values it can say which of the ten
+    satisfy it. ``wanted`` is that parse; ``rows`` is the catalogue.
+
+    ``sharp`` narrows *disliked* to shoes carrying the value the shopper is
+    moving away from -- the base item's own value in the slot they asked to
+    change -- rather than everything that fails the request. It is more
+    precise and **measurably worse**, so it is off by default: on held-out it
+    scored cons@10 -0.005 [-0.010, +0.000] against the blunt rule and
+    -0.005 [-0.010, -0.000] on clean@10, the metric it was built for. It
+    marks 2.6 shoes a turn against 3.8, and the smaller set makes a noisier
+    centroid; precision about *which* shoes costs more than it buys. It won
+    on dev and lost on held-out, which is the only reason it is not enabled
+    (D47).
+    """
+    if not wanted:
+        return [], []
+    old = {slot: slot_values(base_row, slot) for slot in wanted} if sharp else {}
+
+    liked: list[str] = []
+    disliked: list[str] = []
+    for item_id in shown:
+        row = rows.get(item_id)
+        if row is None:
+            continue
+        if all(satisfies(row, slot, [value]) for slot, value in wanted.items()):
+            liked.append(item_id)
+        elif not sharp or any(
+            values and satisfies(row, slot, values) for slot, values in old.items()
+        ):
+            disliked.append(item_id)
+    return liked, disliked
 
 
 def centroid(index: ImageIndex, item_ids: Sequence[str]) -> np.ndarray | None:

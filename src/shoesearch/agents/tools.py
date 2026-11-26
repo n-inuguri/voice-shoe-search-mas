@@ -13,6 +13,7 @@ from typing import Protocol, runtime_checkable
 from shoesearch.config import Config, ModelSpec
 from shoesearch.retrieval.compose import ComposedQuery, ComposedSearcher
 from shoesearch.retrieval.rewrite import RewriteSearcher
+from shoesearch.retrieval.rocchio import RelevanceQuery, RocchioSearcher, label_shown
 from shoesearch.retrieval.search import (
     ImageIndex,
     SearchResult,
@@ -60,6 +61,27 @@ class SearchTools(Protocol):
         """
         ...
 
+    def search_relevance(
+        self,
+        item_id: str,
+        feedback: str,
+        shown: Sequence[str] = (),
+        top_k: int = 10,
+        exclude: Sequence[str] = (),
+    ) -> SearchResult:
+        """One shown shoe changed, with the rest of the page judged too (S3, D5).
+
+        The only strategy that takes a *negative* term. It starts from S1's
+        composed vector and moves it toward the shoes on screen that satisfy
+        the request and away from those that do not, so it refines S1 rather
+        than competing with it. ``shown`` is the page being reacted to.
+
+        The judgement costs nothing to collect: the system knows what it
+        showed and owns the catalogue, so parsing the request is enough. No
+        model call, about 0.7 ms more than S1.
+        """
+        ...
+
     def get_item_details(self, item_ids: Sequence[str]) -> dict[str, dict]:
         """Ground-truth attributes. Read only: the critic uses this."""
         ...
@@ -87,6 +109,10 @@ class CatalogueTools:
         #: giving the retrieval layer one would put a model call behind a tool
         #: that currently cannot make any. Whoever owns the router wires it.
         self._rewriter = rewriter
+        #: S3 and the slot tables it labels with. Both lazy: tests build
+        #: these tools with no catalogue on disk at all.
+        self._relevance: RocchioSearcher | None = None
+        self._vocabulary = None
         #: One span per tool call (D10). Retrieval is sub-millisecond, so
         #: these spans mostly serve to prove it is not the slow part.
         self.tracer: Tracer = tracer or NullTracer()
@@ -179,6 +205,79 @@ class CatalogueTools:
                 exclude=exclude,
             )
             span.set(**{"tool.results": len(result), "tool.strategy": result.strategy})
+            return result
+
+    @property
+    def vocabulary(self):  # noqa: ANN201 - a Vocabulary, imported lazily
+        """V0's slot tables, reused to label what is on screen.
+
+        S3 needs the request as slots and values, and this is the parser whose
+        error rate is measured rather than assumed (D31). Built once per
+        process: it reads the whole catalogue.
+        """
+        if self._vocabulary is None:
+            from shoesearch.agents.v0_pipeline import Vocabulary
+
+            self._vocabulary = Vocabulary.from_catalogue(self.config)
+        return self._vocabulary
+
+    @property
+    def relevance(self) -> RocchioSearcher:
+        """S3 over the same index. No encoder and no model call."""
+        if self._relevance is None:
+            self._relevance = RocchioSearcher(self.index, self.config)
+        return self._relevance
+
+    def search_relevance(
+        self,
+        item_id: str,
+        feedback: str,
+        shown: Sequence[str] = (),
+        top_k: int = 10,
+        exclude: Sequence[str] = (),
+    ) -> SearchResult:
+        """S3. Judge what is on screen against the request, then move the query.
+
+        Nobody is asked anything: the system knows what it showed and owns the
+        catalogue, so parsing the request is enough to say which of the ten
+        satisfy it (D45). It starts from S1's composed vector rather than
+        replacing it, so S3 refines S1 instead of competing with it.
+
+        With nothing parseable in the feedback this degrades to exactly S1,
+        which is the right floor -- on the held-out probe V0's parser found
+        no constraint at all on 60 of 240 turns, and S3 still won.
+        """
+        with self.tracer.span(
+            "tool.search_relevance",
+            SpanKind.TOOL,
+            **{"tool.top_k": top_k, "tool.base_item": item_id},
+        ) as span:
+            from shoesearch.agents.v0_pipeline import extract_slots
+
+            wanted = extract_slots(feedback, self.vocabulary).filled()
+            vector = self.composed.compose_vector(
+                item_id, self.composed.embed_feedback([feedback])[0]
+            )
+            rows = fetch_items(self.config, [*shown, item_id])
+            liked, disliked = label_shown(shown, rows, wanted, base_row=rows.get(item_id))
+            result = self.relevance.search(
+                RelevanceQuery(query=vector, liked=liked, disliked=disliked),
+                top_k=top_k,
+                exclude=[item_id, *exclude],
+            )
+            span.set(
+                **{
+                    "tool.results": len(result),
+                    "tool.strategy": result.strategy,
+                    # The labels are the whole mechanism, and an empty parse is
+                    # the difference between S3 and S1. Recorded so a run can be
+                    # read rather than reasoned about -- the lesson of
+                    # ``tool.base_item``.
+                    "tool.slots": ",".join(sorted(wanted)) or "none",
+                    "tool.liked": len(liked),
+                    "tool.disliked": len(disliked),
+                }
+            )
             return result
 
     def attach_rewriter(self, router, role: str = "retrieval") -> None:  # noqa: ANN001

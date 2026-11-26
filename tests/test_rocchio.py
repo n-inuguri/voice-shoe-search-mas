@@ -13,9 +13,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from eval.alpha_sweep import score_queries  # noqa: E402
 from eval.composed_queries import ComposedEvalQuery  # noqa: E402
 from eval.query_sets import ItemAttributes  # noqa: E402
-from eval.rocchio_probe import clean_at_10, label  # noqa: E402
+from eval.rocchio_probe import label  # noqa: E402
 
 
 def item(item_id: str, **kwargs) -> ItemAttributes:  # noqa: ANN003
@@ -30,6 +31,12 @@ def item(item_id: str, **kwargs) -> ItemAttributes:  # noqa: ANN003
     }
     base.update(kwargs)
     return ItemAttributes(**base)  # type: ignore[arg-type]
+
+
+def clean(queries, ranked, attributes) -> list[float]:  # noqa: ANN001
+    """``clean_at_10`` out of the shared scorer, which is where it lives now
+    so that every strategy already on the record is reported on it."""
+    return score_queries(queries, ranked, attributes, ks=[10])["clean_at_10"]
 
 
 def query(**kwargs) -> ComposedEvalQuery:  # noqa: ANN003
@@ -82,12 +89,12 @@ def test_clean_at_10_refuses_a_shoe_that_still_has_the_old_value() -> None:
     it is a women's shoe with a zip -- so cons@10 scores it 1.0 while the
     shopper is looking at the pull-on they asked to be rid of."""
     attributes = {"both": item("both", closure=["Pull-on", "Zipper"])}
-    assert clean_at_10([query()], [["both"]], attributes) == [0.0]
+    assert clean([query()], [["both"]], attributes) == [0.0]
 
 
 def test_clean_at_10_accepts_a_shoe_that_satisfies_and_has_dropped_the_old() -> None:
     attributes = {"clean": item("clean", closure=["Zipper"])}
-    assert clean_at_10([query()], [["clean"]], attributes) == [1.0]
+    assert clean([query()], [["clean"]], attributes) == [1.0]
 
 
 def test_clean_at_10_is_a_fraction_of_the_ten_shown() -> None:
@@ -99,7 +106,7 @@ def test_clean_at_10_is_a_fraction_of_the_ten_shown() -> None:
     }
     # Only the first ten count, so "deep" at rank 11 must not be scored.
     ranked = ["clean", "both", "wrong"] + ["clean"] * 7 + ["deep"]
-    assert clean_at_10([query()], [ranked], attributes) == [8 / 10]
+    assert clean([query()], [ranked], attributes) == [8 / 10]
 
 
 def test_an_unknown_item_id_is_skipped_rather_than_scored_as_a_failure() -> None:
@@ -107,4 +114,4 @@ def test_an_unknown_item_id_is_skipped_rather_than_scored_as_a_failure() -> None
     truth, not a bad shoe; counting it as a miss would punish whichever
     strategy reaches furthest into the catalogue."""
     attributes = {"clean": item("clean", closure=["Zipper"])}
-    assert clean_at_10([query()], [["clean", "ghost"]], attributes) == [1.0]
+    assert clean([query()], [["clean", "ghost"]], attributes) == [1.0]

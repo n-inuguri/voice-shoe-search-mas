@@ -101,6 +101,7 @@ def score_queries(
     out["new_at_10"] = []
     out["old_at_10"] = []
     out["constraints_at_10"] = []
+    out["clean_at_10"] = []
 
     for query, ranked in zip(queries, ranked_lists, strict=True):
         for k in ks:
@@ -118,6 +119,22 @@ def score_queries(
             )
             out["constraints_at_10"].append(
                 sum(float(i.satisfies_all(query.constraints)) for i in top) / len(top)
+            )
+            # cons@10 with absence required. It asks whether a shoe has
+            # everything wanted and never whether it still carries what the
+            # shopper asked to be rid of, because a Zappos shoe can list
+            # Pull-on *and* Zip -- so the headline four strategies were
+            # compared on is blind to negation, the one thing a negative
+            # term exists to do (D45). Reported beside it from here on.
+            out["clean_at_10"].append(
+                sum(
+                    float(
+                        i.satisfies_all(query.constraints)
+                        and not i.satisfies(query.changed_slot, query.changed_from)
+                    )
+                    for i in top
+                )
+                / len(top)
             )
     return out
 

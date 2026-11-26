@@ -32,6 +32,7 @@ from shoesearch.retrieval.search import SearchHit, SearchResult
 class FakeTools:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
+        self.pages: list[tuple] = []
 
     def _page(self) -> SearchResult:
         return SearchResult(
@@ -54,6 +55,13 @@ class FakeTools:
 
     def search_rewritten(self, item_id, feedback, top_k=10, exclude=()) -> SearchResult:  # noqa: ANN001
         self.calls.append(("search_rewritten", item_id, feedback, tuple(exclude)))
+        return self._page()
+
+    def search_relevance(self, item_id, feedback, shown=(), top_k=10, exclude=()) -> SearchResult:  # noqa: ANN001
+        # Recorded in the same shape as the other refinement tools so the
+        # shared assertions stay shared; the page it judged goes beside them.
+        self.calls.append(("search_relevance", item_id, feedback, tuple(exclude)))
+        self.pages.append(tuple(shown))
         return self._page()
 
     def get_item_details(self, item_ids) -> dict:  # noqa: ANN001
@@ -148,6 +156,18 @@ def test_a_refinement_tool_never_builds_on_an_excluded_shoe(tool: str) -> None:
         exclude=["a"],
     )
     assert tools.calls == [(tool, "b", "in suede", ("a",))]
+
+
+def test_s3_judges_the_page_the_shopper_is_reacting_to() -> None:
+    """Not ``session.shown``, which accumulates every result of the session.
+    Feeding S3 shoes the shopper moved past three turns ago would put them
+    in the centroid that decides where the query moves next."""
+    tools = FakeTools()
+    session = session_with_shown("a", "b")
+    session.record_results([SearchHit(item_id="c", score=1.0, rank=1)])
+    run_tool(tools, "search_relevance", {"feedback": "in suede"}, session, "that one")
+    assert tools.pages == [("c",)]
+    assert session.shown == ["a", "b", "c"]
 
 
 @pytest.mark.parametrize("tool", REFINEMENT_TOOLS)

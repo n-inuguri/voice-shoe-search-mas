@@ -116,6 +116,7 @@ def label_from_parse(
     shown: Sequence[str],
     attributes: dict[str, ItemAttributes],
     vocabulary: Vocabulary,
+    sharp: bool = False,
 ) -> tuple[list[str], list[str], bool]:
     """Labels a live turn could actually produce, with no shopper input.
 
@@ -138,6 +139,16 @@ def label_from_parse(
     if not slots:
         return [], [], False
     correct = query.changed_slot in slots
+
+    # The sharp negative rule. At serve time the value being moved away from
+    # is not unknown: it is whatever the *base item* has in the slot the
+    # shopper just asked to change. "That one, but with a zipper" makes the
+    # base item's closure the thing to push away from. Nobody is asked, and
+    # it is a far narrower set than "everything that fails the request",
+    # which sweeps in every shoe whose slot is merely blank.
+    base = attributes.get(query.base_item_id)
+    old = {slot: base.values_for(slot) for slot in slots} if base else {}
+
     liked, disliked = [], []
     for item_id in shown:
         item = attributes.get(item_id)
@@ -145,6 +156,9 @@ def label_from_parse(
             continue
         if all(item.satisfies(slot, [value]) for slot, value in slots.items()):
             liked.append(item_id)
+        elif sharp:
+            if any(values and item.satisfies(slot, values) for slot, values in old.items()):
+                disliked.append(item_id)
         else:
             disliked.append(item_id)
     return liked, disliked, correct
@@ -219,39 +233,6 @@ def backfill(
     return out
 
 
-def clean_at_10(
-    queries: Sequence[ComposedEvalQuery],
-    ranked: Sequence[list[str]],
-    attributes: dict[str, ItemAttributes],
-) -> list[float]:
-    """cons@10, but the old value must also be gone.
-
-    ``constraints_at_10`` asks whether a shoe has everything the shopper
-    wants. It never asks whether it still has the thing they asked to be rid
-    of, because a Zappos shoe can list both -- pull-on *and* zip. So the
-    headline this project has used all milestone is structurally blind to
-    negation, which is the one thing a negative term exists to do. Scoring
-    the subtraction on cons@10 alone would have reported "no effect" for a
-    mechanism that cut the old value by three quarters.
-    """
-    out = []
-    for query, items in zip(queries, ranked, strict=True):
-        top = [attributes[i] for i in items[:10] if i in attributes]
-        if not top:
-            continue
-        out.append(
-            sum(
-                float(
-                    item.satisfies_all(query.constraints)
-                    and not item.satisfies(query.changed_slot, query.changed_from)
-                )
-                for item in top
-            )
-            / len(top)
-        )
-    return out
-
-
 def summarise(
     name: str,
     queries: Sequence[ComposedEvalQuery],
@@ -260,7 +241,6 @@ def summarise(
     ks: Sequence[int],
 ) -> tuple[dict[str, list[float]], dict[str, float]]:
     scores = score_queries(queries, list(ranked), attributes, ks)
-    scores["clean_at_10"] = clean_at_10(queries, list(ranked), attributes)
     means = {k: statistics.mean(v) if v else 0.0 for k, v in scores.items()}
     return scores, means
 
@@ -361,9 +341,20 @@ def run_split(
         f"({found / len(queries) * 100:.0f}%); {silent} turns parsed to nothing at all"
     )
     parsed_labels = [(d, lk) for lk, d, _ in parsed]
-    started = time.perf_counter()
-    arms["s3_parsed"] = rocchio(index, queries, vectors, parsed_labels, depth, gamma, beta)
-    timings["s3_parsed"] = s1_seconds + (time.perf_counter() - started) / max(1, len(queries))
+    sharp = [
+        label_from_parse(q, r[:SHOWN], attributes, vocabulary, sharp=True)
+        for q, r in zip(queries, s1_ranked, strict=True)
+    ]
+    sharp_labels = [(d, lk) for lk, d, _ in sharp]
+    print(
+        f"    disliked per turn: {statistics.mean(len(d) for d, _ in parsed_labels):.1f} "
+        f"under the blunt rule, {statistics.mean(len(d) for d, _ in sharp_labels):.1f} "
+        f"under the sharp one"
+    )
+    for name, lab in (("s3_parsed", parsed_labels), ("s3_parsed_sharp", sharp_labels)):
+        started = time.perf_counter()
+        arms[name] = rocchio(index, queries, vectors, lab, depth, gamma, beta)
+        timings[name] = s1_seconds + (time.perf_counter() - started) / max(1, len(queries))
 
     started = time.perf_counter()
     arms["s1_backfill"] = backfill(s1_ranked, labels, depth)
@@ -374,7 +365,8 @@ def run_split(
         scores[name], means[name] = summarise(name, queries, ranked, attributes, ks)
 
     order = (
-        "s1", "s1_backfill", "s3_neg", "s3_neg_excl", "s3_pos", "s3_rocchio", "s3_parsed",
+        "s1", "s1_backfill", "s3_neg", "s3_neg_excl", "s3_pos", "s3_rocchio",
+        "s3_parsed", "s3_parsed_sharp",
     )
     print(
         f"\n    {'strategy':<13} {'r@10':>6} {'new@10':>7}"
@@ -411,6 +403,8 @@ def run_split(
         ("s3_parsed", "s1"),
         ("s3_parsed", "s1_backfill"),
         ("s3_parsed", "s3_rocchio"),
+        ("s3_parsed_sharp", "s1"),
+        ("s3_parsed_sharp", "s3_parsed"),
     ):
         d = paired_difference(scores[left][HEADLINE], scores[right][HEADLINE], seed=config.seed)
         comparisons[f"{left}_minus_{right}"] = d
@@ -427,6 +421,8 @@ def run_split(
         ("s3_rocchio", "s1_backfill"),
         ("s3_neg", "s1"),
         ("s3_parsed", "s1_backfill"),
+        ("s3_parsed_sharp", "s1_backfill"),
+        ("s3_parsed_sharp", "s3_parsed"),
     ):
         d = paired_difference(scores[left]["clean_at_10"], scores[right]["clean_at_10"],
                               seed=config.seed)

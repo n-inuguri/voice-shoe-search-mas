@@ -263,14 +263,14 @@ def run_split(
 
     print(
         f"    {'strategy':<12} {'r@10':>6} {'r@50':>6} {'new@10':>7}"
-        f" {'old@10':>7} {'cons@10':>8} {'s/query':>8}"
+        f" {'old@10':>7} {'cons@10':>8} {'clean@10':>9} {'s/query':>8}"
     )
     for name in ("image_only", "text_only", "s1", "s2"):
         m = means[name]
         print(
             f"    {name:<12} {m['recall_at_10']:>6.3f} {m['recall_at_50']:>6.3f}"
             f" {m['new_at_10']:>7.3f} {m['old_at_10']:>7.3f}"
-            f" {m[HEADLINE]:>8.3f} {timings[name]:>8.3f}"
+            f" {m[HEADLINE]:>8.3f} {m['clean_at_10']:>9.3f} {timings[name]:>8.3f}"
         )
 
     def interval(values: list[float]) -> dict:
