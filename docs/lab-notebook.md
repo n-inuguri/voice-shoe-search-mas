@@ -12,7 +12,7 @@ Entry template:
 - What it means / next step:
 ```
 
-## 2026-11-26: are the two free roles still free together? (prediction, run in flight)
+## 2026-11-26: the two free roles are free together, and the leanest V3 still costs 2.1x V1
 - Question: the ablation found `no-talker` and `no-intent` each cost nothing in accuracy.
   Roles can interact, so "free separately" does not entail "free together". `V3-no-talker-intent`
   drops both, leaving three LLM agents -- preference, retrieval, critic -- with a fixed reply
@@ -32,7 +32,26 @@ Entry template:
   argument for shipping this configuration -- it is a check that the two lesions are additive.
   (I said in conversation that D38 was "extrapolated rather than measured". That was wrong, and
   correcting it is the reason this distinction is written down rather than left implicit.)
-- Result: pending.
+- **Result: the prediction was exact. The two lesions are perfectly additive.**
+  `V3-no-talker-intent` is **identical to `V3-no-intent` on every number**: satisfied@1 0.733,
+  satisfied@5 0.967, paired **0-0 at both k**, the same band split
+  (1.000/0.714, 1.000/1.000, 0.905/0.524) and the same retrieval mix **turn for turn** --
+  432 turns, 368 composed, 63 text, 1 similar. Only the cost moves: **36.4 -> 29.2 calls** and
+  11,943 -> 10,412 tokens per session.
+  - That is the talker proved inert for the second time, now in combination rather than alone,
+    and it is the first direct evidence in this project that two lesions **compose** rather than
+    interact. Worth having: "free separately" entailing "free together" is an assumption
+    everywhere else in the ablation, and it was untested until now.
+- **The number this run exists to produce:** the leanest V3 that preserves accuracy is
+  **0.733 / 0.967 at 29.2 calls per session**, against V1's **0.733 / 0.967 at 14.0** --
+  paired **0-0 at k=5 and 5-5 at k=1**. Dead level on both metrics at **2.1x the model calls**.
+  That is the tightest form of the ablation's verdict: after deleting every role the data says
+  is free, a three-agent team still costs twice a single agent and buys nothing measurable.
+- What it means / next step: the additivity result makes D38 safer to act on -- dropping intent
+  does not depend on the talker being present -- but **it does not change D38, which keeps the
+  talker for the ~335 ms to first speech (D35) that satisfied@k cannot see.** The shippable
+  configuration is still `no-intent` at 36.4 calls; this run's 29.2 is what that configuration
+  would cost if responsiveness were worth nothing, and it is not.
 
 ## 2026-11-25/26: V3 ablation — the critic does the work, the intent agent is dead weight,
 and my pre-registered prediction about composition was wrong
