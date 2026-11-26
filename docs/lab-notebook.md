@@ -62,6 +62,37 @@ Entry template:
   that motivated it -- and `clean_at_10` should be reported beside cons@10 from here on,
   because four strategies have now been compared on a metric that could not see negation.
 
+## 2026-11-26: S3 built as a tool, and the negation rule that won on dev and lost on held out
+- Question: S3 was approved for full implementation with the sharp negation rule included.
+  Does that rule survive the split it was not tuned on?
+- Setup: `s3_parsed_sharp` arm in `eval/rocchio_probe.py`. *Disliked* narrows from "everything
+  failing the request" to "carries the value the shopper is moving away from", which at serve
+  time is the **base item's own value** in the slot they asked to change -- known without
+  asking anyone. Same pairs, same split, same tuned gamma and beta. Commit e0cd684.
+- **Result: it wins on dev and loses on held out.** Dev cons@10 +0.011 [+0.000, +0.022] over
+  the blunt rule; held out **-0.005 [-0.010, +0.000]**, and on clean@10 **-0.005
+  [-0.010, -0.000], separated** -- significantly worse on the metric it was built for.
+- Why: it marks **2.6 shoes a turn against 3.8**. The smaller set makes a noisier centroid, so
+  being right about *which* shoes costs more than it buys. Precision in the labels is not the
+  binding constraint; the number of them is.
+- **It would have shipped on the dev number alone.** That is the same split-dependent trap as
+  the difficulty re-banding (D29) and the `20 // 3` dev-split bug, and the reason the rule was
+  measured rather than reasoned about. Built, reachable as `label_shown(..., sharp=True)`,
+  **off by default** (D47).
+- **This bounds the negation finding.** Under oracle labels the subtraction cut old@10 from
+  0.408 to 0.105. Neither serve-time arm gets near that: both sit at 0.211-0.215. So negation
+  *is* solvable in embedding space, but **not from the request alone** -- the gap is the
+  difference between knowing the shopper rejected pull-on and knowing which shoes are pull-on
+  in a way that is worth subtracting. That is the honest version of the claim for the report.
+- Also landed: `search_relevance` as a fifth shared tool (D46), judging the page rather than
+  `session.shown`, with `tool.slots`, `tool.liked` and `tool.disliked` as span attributes;
+  `clean_at_10` moved into `alpha_sweep.score_queries` so every strategy on the record is
+  reported on both metrics. Verified end to end against the real catalogue: an Elastic Gore
+  boot refined with "but with a zipper" returns 10 of 10 zippered shoes, base excluded.
+- What it means / next step: a harness run measures S3 in sessions. The menu is now five
+  tools, so V3 and the `-full` agents differ from what the re-validation measured; pairing is
+  against V1's own run in the same batch, not against the older numbers.
+
 ## 2026-11-26: S3's labels were never an oracle, and it ships without feedback capture
 - Question: S3's win comes from the positive term, and a voice session produces almost no
   positive feedback -- across 1,304 shopper turns in the re-validation, 33.1% carry negation,
