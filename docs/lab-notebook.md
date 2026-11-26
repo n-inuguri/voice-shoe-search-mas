@@ -44,7 +44,60 @@ Entry template:
   - **S2 will be picked, but not often, and cost will rise.** The retrieval agent used
     `search_similar` once in 432 turns when it had three tools; a fourth that needs a base item
     and a feedback phrase is not obviously easier to choose.
-- Result: pending.
+- **Result (2026-11-26, 17:26). The gate fails. Two of the five predictions were wrong.**
+  `eval/runs/reval-v1.json`, `reval-v2.json`, `reval-v3.json`; 60 sessions each, 1,304 turns.
+
+  | | satisfied@1 | satisfied@5 | calls/session | tokens/session | time to results p50 |
+  |---|---|---|---|---|---|
+  | V1 | 0.750 [0.633, 0.867] | 0.900 [0.817, 0.967] | 14.2 | 4,070 | 2.78 s |
+  | V2 | 0.800 [0.700, 0.900] | 0.917 [0.850, 0.983] | 14.6 | 4,075 | **1.52 s** |
+  | V3 | 0.650 [0.533, 0.767] | **0.933** [0.867, 0.983] | 37.6 | 12,719 | 6.22 s |
+
+  Paired against V1 on (target, seed): V2 is 1-0 at k=5 (p=1.00) and 3-0 at k=1 (p=0.25);
+  V3 is 3-1 at k=5 (p=0.63) and **6-12 down** at k=1 (p=0.24). **Nothing clears p < 0.05 in
+  either direction.** Against the pilot's V0 all three still win at k=1: V1 +0.283
+  (p=0.0015), V2 +0.333 (p<0.0001), V3 +0.183 (p=0.027). With roughly a dozen paired tests
+  here, only the V0 comparisons survive a Bonferroni-style correction.
+
+- **Prediction scorecard.**
+  - *No variant beats V1, the gate fails* -- **right**, and for the stated reason.
+  - *V1 improves with two more tools* -- **wrong, and backwards.** V1 fell from 0.967 to
+    0.900 satisfied@5, 0-4 paired (p=0.125). So M2's "V1 ties V3" was not V1 fighting
+    one-handed; the two-tool agent was already the better V1.
+  - *V2 ties V1 exactly* -- **wrong; the control broke.** Pre-parity the two agreed on every
+    one of 60 sessions. Under parity they disagree on three, all favouring V2, on sessions
+    where they took different tool sequences. With two tools the choice was trivial and the
+    tie was an artefact of that; with four it is a real decision and the two reasoners
+    diverge. A V2-over-V1 reading is therefore unavailable: n=3 at p=0.25 is noise.
+  - *The ceiling binds* -- **right.** Easy and medium satisfied@5 are pinned at 0.952/1.000
+    for all three. Every difference lives at k=1 and in the hard band.
+  - *S2 picked rarely, cost rises* -- **right.** 19/427 turns for V1, 20/428 for V2,
+    10/449 for V3.
+
+- **The finding the parity work actually bought: same menu, opposite dispositions.**
+  Offered identical tools from one shared menu, V3's retrieval specialist picks
+  `search_composed` on **374 of 449 turns (83%)** while V1 picks it on **4 of 427 (0.9%)**
+  and falls back to `search_text` on 93%. This is not a capability difference and never was
+  -- pre-parity V3 already composed on 85% of turns, and V1 had no composed tool at all.
+  Narrowing an agent's job changes what it reaches for. That is the clearest thing M2 has to
+  say about multi-agent systems, and it is a claim about *behaviour*, not about scores.
+- **What that disposition buys and costs.** V3 has the best satisfied@5 of the three (0.933)
+  and the best hard-band @5 (0.857 against V1's 0.762), and the *worst* @1 overall (0.650)
+  and by a wide margin on the hard band (0.381 against V1's 0.571). Composition widens the
+  neighbourhood: more right-kind shoes in the top five, the right shoe less often first.
+  For a grid UI that is a defensible trade; for a one-shot answer it is the wrong one.
+- **The result nobody predicted: V2 reaches results in 1.52 s p50 against V1's 2.78 s.**
+  Checked against the pre-parity runs (1.86 s against 3.02 s), so the gap is older than this
+  rewiring and survives it. The talker-reasoner split's payoff is not accuracy -- it never
+  was, the talker cannot touch retrieval -- it is that composing the reply is off the
+  critical path to the grid. satisfied@k has been hiding V2's only real argument all
+  milestone.
+- **Confound to state plainly:** the "V3 parity versus V3 pre-parity" row mixes two changes,
+  tool parity and the D38 removal of the intent agent. V3 here is the four-role team. The
+  calls-per-session drop from 43.7 to 37.6 (-14%) is D38, not parity.
+- **What it means / next step:** D40's gate is resolved against V4-as-specified; recorded as
+  D43. No variant earns a router. The two things worth carrying forward are behavioural, not
+  statistical: V3's composition disposition (good at k=5, bad at k=1) and V2's latency.
 
 ## 2026-11-26: S2 beats S1 by a little and costs ~485x — and the prompt fix that should have helped did not
 - Question: does the LLM rewrite (S2) beat embedding composition (S1)? H2. `alpha_sweep`

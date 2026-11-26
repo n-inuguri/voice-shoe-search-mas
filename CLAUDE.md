@@ -121,7 +121,14 @@ Must:
 
 Stretch:
 - [ ] VLM enrichment as an overnight job on a ~5k subset
-- [ ] Retrieval strategy S2 (LLM rewrite), the comparison S1 now has a number to beat
+- [x] Retrieval strategy S2 (LLM rewrite), the comparison S1 now has a number to beat
+      (done 2026-11-26: `src/shoesearch/retrieval/rewrite.py`, reachable as `search_rewritten`.
+      Beats S1 on cons@10 by +0.026 [+0.002, +0.050] held out, at ~485x the cost; both stay
+      (D41). The larger finding is negative: a prompt fix that demonstrably stopped the model
+      *adding* instead of replacing did not move the metric, because a dense vector has no
+      syntax for "without" — the same wall V0 hit at the slot layer (D31).
+      Then used in the re-validation under tool parity (D42), which **failed D40's gate**:
+      no variant beats V1 at p < 0.05, so **V4 is a V0/V1 router** (D43))
 
 **Blog 1** is an M2 deliverable.
 
