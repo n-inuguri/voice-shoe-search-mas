@@ -53,6 +53,30 @@ ALL_TOOLS: tuple[str, ...] = tuple(TOOL_MENU)
 #: The two that act on a shown shoe rather than starting afresh.
 REFINEMENT_TOOLS: tuple[str, ...] = ("search_composed", "search_rewritten")
 
+#: What the single-agent variants ship with.
+#:
+#: The re-validation offered them all four and they declined: V1 picked
+#: ``search_composed`` on 4 of 427 turns and scored *worse* than the two-tool
+#: agent (0.900 against 0.967 satisfied@5, 0-4 paired). The full menu stays
+#: reachable as ``V1-full`` and ``V2-full`` because the comparison needs
+#: parity; parity is a property of the experiment, not of the product.
+DEFAULT_TOOLS: tuple[str, ...] = SEARCH_ONLY
+
+
+def variant_name(prefix: str, names: Sequence[str]) -> str:
+    """``V1`` for the shipped menu, ``V1-full`` for all four, else explicit.
+
+    The name is derived rather than passed so that a run file can never
+    record a variant under a name whose tool set it did not have.
+    """
+    held = set(names)
+    if held == set(DEFAULT_TOOLS):
+        return prefix
+    if held == set(ALL_TOOLS):
+        return f"{prefix}-full"
+    kept = [n for n in TOOL_MENU if n in held]
+    return f"{prefix}-" + "+".join(n.removeprefix("search_") for n in kept)
+
 
 def menu_text(names: Sequence[str]) -> str:
     """The tool list for a prompt, in menu order whatever order was passed."""

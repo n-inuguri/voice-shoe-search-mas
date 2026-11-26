@@ -54,7 +54,7 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
-from shoesearch.agents.toolmenu import ALL_TOOLS, menu_text, run_tool
+from shoesearch.agents.toolmenu import DEFAULT_TOOLS, menu_text, run_tool, variant_name
 from shoesearch.agents.tools import SearchTools
 from shoesearch.agents.v1_agent import ToolCall, parse_tool_call
 from shoesearch.llm.router import ModelRouter
@@ -130,9 +130,11 @@ class V2TalkerReasoner:
         self.router = router
         self.top_k = top_k
         self.max_turns = max_turns
-        #: Same default as V1, and for the same reason (D42).
-        self.tool_names = tuple(ALL_TOOLS if tool_names is None else tool_names)
-        self.name = "V2" if set(self.tool_names) == set(ALL_TOOLS) else "V2-no-refinement"
+        #: Same default as V1, and for the same reason (D43). Keeping V2's
+        #: menu equal to V1's is what makes the latency gap between them
+        #: readable: differ the toolbox and the comparison measures that.
+        self.tool_names = tuple(DEFAULT_TOOLS if tool_names is None else tool_names)
+        self.name = variant_name("V2", self.tool_names)
         self.fallbacks = 0
         self._graph: Any | None = None
 

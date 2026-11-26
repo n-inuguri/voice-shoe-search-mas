@@ -14,6 +14,7 @@ import pytest
 from shoesearch.agents.interface import SessionState
 from shoesearch.agents.toolmenu import (
     ALL_TOOLS,
+    DEFAULT_TOOLS,
     REFINEMENT_TOOLS,
     SEARCH_ONLY,
     TOOL_MENU,
@@ -68,26 +69,40 @@ def session_with_shown(*item_ids: str) -> SessionState:
 # --- the parity claim itself ------------------------------------------------
 
 
-def test_every_architecture_defaults_to_the_same_menu() -> None:
+def test_parity_is_reachable_for_every_architecture() -> None:
     """The one assertion this whole file exists for. If these drift, a
-    V1-versus-V3 number is partly about tools and nobody reading it can tell."""
+    V1-versus-V3 number is partly about tools and nobody reading it can tell.
+
+    The shipped defaults are no longer equal (D43: V1 and V2 declined the
+    refinement tools), so what has to hold is that parity is still *available*
+    -- which is what ``V1-full`` and ``V2-full`` exist for."""
     tools = FakeTools()
     router = ModelRouter({"x": FakeLLM(responses=["{}"])}, default="x")
 
-    v1 = V1Agent(tools, router)
-    v2 = V2TalkerReasoner(tools, router)
+    v1 = V1Agent(tools, router, tool_names=ALL_TOOLS)
+    v2 = V2TalkerReasoner(tools, router, tool_names=ALL_TOOLS)
     v3 = V3SpecialistTeam(tools, router)
 
     assert set(v1.tool_names) == set(v2.tool_names) == set(v3.tool_names) == set(ALL_TOOLS)
 
 
-def test_the_two_tool_agents_keep_names_of_their_own() -> None:
-    """Every V1 and V2 number through M2 was measured without the refinement
-    tools. Changing the default must not make those runs unreproducible."""
+def test_v1_and_v2_ship_with_the_same_menu_as_each_other() -> None:
+    """V2's claim over V1 is latency (D43). Give the two different toolboxes
+    and that comparison stops being about the talker-reasoner split."""
+    tools, router = FakeTools(), ModelRouter({"x": FakeLLM(responses=["{}"])}, default="x")
+    assert set(V1Agent(tools, router).tool_names) == set(V2TalkerReasoner(tools, router).tool_names)
+    assert set(V1Agent(tools, router).tool_names) == set(DEFAULT_TOOLS)
+
+
+def test_a_variant_is_named_for_the_tools_it_actually_holds() -> None:
+    """A run file that recorded a four-tool agent as "V1" would be
+    unreadable a month later, so the name is derived, never passed."""
     tools, router = FakeTools(), ModelRouter({"x": FakeLLM(responses=["{}"])}, default="x")
     assert V1Agent(tools, router).name == "V1"
-    assert V1Agent(tools, router, tool_names=SEARCH_ONLY).name == "V1-no-refinement"
-    assert V2TalkerReasoner(tools, router, tool_names=SEARCH_ONLY).name == "V2-no-refinement"
+    assert V1Agent(tools, router, tool_names=SEARCH_ONLY).name == "V1"
+    assert V1Agent(tools, router, tool_names=ALL_TOOLS).name == "V1-full"
+    assert V2TalkerReasoner(tools, router, tool_names=ALL_TOOLS).name == "V2-full"
+    assert V1Agent(tools, router, tool_names=("search_text",)).name == "V1-text"
 
 
 def test_the_menu_text_lists_what_was_offered_and_nothing_else() -> None:
@@ -244,7 +259,9 @@ async def test_s2_bills_its_model_call_to_the_architecture_that_chose_it() -> No
         default="agent",
     )
     tools.attach_rewriter(router, role="agent")
-    agent = V1Agent(tools, router, top_k=2)
+    # ``V1-full``: S2 is not in the shipped menu (D43), but the billing rule
+    # it is tested for here governs every architecture that does offer it.
+    agent = V1Agent(tools, router, top_k=2, tool_names=ALL_TOOLS)
 
     session = SessionState(session_id="t")
     session.record_results([SearchHit(item_id="a", score=1.0, rank=1)])

@@ -39,7 +39,7 @@ from eval.targets import (  # noqa: E402
     save_targets,
     split_dev_held_out,
 )
-from shoesearch.agents.toolmenu import SEARCH_ONLY  # noqa: E402
+from shoesearch.agents.toolmenu import ALL_TOOLS  # noqa: E402
 from shoesearch.agents.tools import CatalogueTools  # noqa: E402
 from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary  # noqa: E402
 from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
@@ -65,14 +65,16 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
     faked, the comparison measures the stand-in.
     """
     def roles_for(variant: str):  # noqa: ANN001, ANN202
-        """``V1-no-refinement`` and ``V2-no-refinement`` are the two-tool
-        agents every V1 and V2 number through M2 was measured on. Plain names
-        get the full menu, so the comparison is about architecture (D42)."""
-        return SEARCH_ONLY if variant.endswith("-no-refinement") else None
+        """``V1-full`` and ``V2-full`` are the four-tool agents the
+        re-validation ran, kept reachable because any comparison against V3
+        needs tool parity (D42). The plain names are the shipped two-tool
+        agents (D43), which is also what every V1 and V2 number through M2
+        was measured on. ``None`` means "the agent's own default"."""
+        return ALL_TOOLS if variant.endswith("-full") else None
 
     if name == "V0":
         return V0Pipeline(tools, vocabulary, top_k=config.retrieval.top_k)
-    if name in ("V1", "V1-no-refinement"):
+    if name in ("V1", "V1-full"):
         if backend == "ollama":
             from shoesearch.llm.ollama import OllamaBackend
 
@@ -86,7 +88,7 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
         # S2 bills its model call to the architecture that chose it.
         tools.attach_rewriter(router)
         return V1Agent(tools, router, config.retrieval.top_k, tool_names=roles_for(name))
-    if name in ("V2", "V2-no-refinement"):
+    if name in ("V2", "V2-full"):
         # Two roles, two models: a small talker and the full reasoner. With
         # the fake backend both roles share one stand-in, which exercises the
         # wiring but measures nothing about the split.
@@ -248,10 +250,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--variants",
         default="V0,V1",
-        help="comma-separated, e.g. V0,V1,V2,V3. V3 is the shipping four-role team "
-        "(D38); V3-full is the five-role team. A V3 ablation is named for the role it "
-        "switches off, relative to the full set: V3-no-critic, V3-no-preference, "
-        "V3-no-talker, V3-no-intent, V3-no-retrieval",
+        help="comma-separated, e.g. V0,V1,V2,V3. Plain names are what ships: V1 and V2 "
+        "carry the two search tools (D43) and V3 is the four-role team (D38). "
+        "V1-full and V2-full carry all four tools, which is what tool parity against "
+        "V3 requires (D42); V3-full is the five-role team. A V3 ablation is named for "
+        "the role it switches off, relative to the full set: V3-no-critic, "
+        "V3-no-preference, V3-no-talker, V3-no-intent, V3-no-retrieval",
     )
     parser.add_argument("--model", default="fashion")
     parser.add_argument(

@@ -225,19 +225,50 @@ async def stream_turn(live: Live, session_id: str, wav: bytes) -> AsyncIterator[
     yield sse({"type": "turn_end", "turn": session.turn_number, "shown": len(session.shown)})
 
 
-def build_live(
-    config: Config | None = None,
-    variant: str = "v1",
-    model_key: str = "fashion",
-    warm: bool = True,
-    tracer: Tracer | None = None,
-) -> Live:
-    """Construct everything a turn needs, and warm all of it."""
-    from shoesearch.agents.tools import CatalogueTools
+def build_architecture(variant: str, tools, router, config: Config):  # noqa: ANN001, ANN201
+    """The variant the UI serves, wired to its tools and its router.
+
+    Split out of ``build_live`` so it can be tested without an index and a
+    CLIP encoder on disk. It was untested when it was inline, and the thing
+    it got wrong was invisible for exactly that reason: nothing here attached
+    a rewriter, so any turn that chose ``search_rewritten`` raised in the
+    browser while the identical turn worked under the harness, which does.
+    """
     from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary
     from shoesearch.agents.v1_agent import V1Agent
     from shoesearch.agents.v2_talker_reasoner import V2TalkerReasoner
     from shoesearch.agents.v3_specialist_team import V3SpecialistTeam
+
+    if variant == "v0":
+        return V0Pipeline(tools, Vocabulary.from_catalogue(config))
+    # S2 costs a model call and it belongs to the architecture that chose it,
+    # so the rewriter takes that architecture's own router (D42).
+    tools.attach_rewriter(router)
+    if variant == "v1":
+        return V1Agent(tools, router)
+    if variant == "v2":
+        return V2TalkerReasoner(tools, router)
+    if variant == "v3":
+        return V3SpecialistTeam(tools, router)
+    raise KeyError(f"unknown variant {variant!r}; have {sorted(VARIANTS)}")
+
+
+def build_live(
+    config: Config | None = None,
+    variant: str = "v2",
+    model_key: str = "fashion",
+    warm: bool = True,
+    tracer: Tracer | None = None,
+) -> Live:
+    """Construct everything a turn needs, and warm all of it.
+
+    The default is V2 (D43). It is the fastest to results of the variants
+    that think -- 1.52 s p50 against V1's 2.78 s, a gap that holds in the
+    pre-parity runs too -- because composing the reply is off the critical
+    path to the grid. It is not measurably more accurate than V1 and does
+    not need to be: in a voice loop the grid arriving sooner is the product.
+    """
+    from shoesearch.agents.tools import CatalogueTools
     from shoesearch.llm.ollama import OllamaBackend
     from shoesearch.llm.router import ModelRouter
     from shoesearch.retrieval.embed import default_image_root
@@ -269,18 +300,7 @@ def build_live(
     if variant == "v3":
         roles.update(dict.fromkeys(("intent", "preference", "retrieval", "critic"), backend))
     router = ModelRouter(roles, default="agent", tracer=tracer)
-
-    architecture: Architecture
-    if variant == "v0":
-        architecture = V0Pipeline(tools, Vocabulary.from_catalogue(config))
-    elif variant == "v1":
-        architecture = V1Agent(tools, router)
-    elif variant == "v2":
-        architecture = V2TalkerReasoner(tools, router)
-    elif variant == "v3":
-        architecture = V3SpecialistTeam(tools, router)
-    else:  # pragma: no cover - VARIANTS is checked above
-        raise KeyError(f"unknown variant {variant!r}; have {sorted(VARIANTS)}")
+    architecture = build_architecture(variant, tools, router, config)
 
     live = Live(
         config=config,

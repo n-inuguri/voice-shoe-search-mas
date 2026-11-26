@@ -32,7 +32,7 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
-from shoesearch.agents.toolmenu import ALL_TOOLS, menu_text, run_tool
+from shoesearch.agents.toolmenu import DEFAULT_TOOLS, menu_text, run_tool, variant_name
 from shoesearch.agents.tools import SearchTools
 from shoesearch.llm.router import ModelRouter
 
@@ -151,12 +151,13 @@ class V1Agent:
         self.router = router
         self.top_k = top_k
         self.max_turns = max_turns
-        #: Which tools this agent is offered. The default is the full menu:
-        #: a two-tool single agent against a four-tool team measures the
-        #: toolbox, not the architecture (D42). ``V1-no-refinement`` names the
-        #: two-tool agent every V1 number through M2 was measured on.
-        self.tool_names = tuple(ALL_TOOLS if tool_names is None else tool_names)
-        self.name = "V1" if set(self.tool_names) == set(ALL_TOOLS) else "V1-no-refinement"
+        #: Which tools this agent is offered. The default is the two search
+        #: tools (D43): offered all four in the re-validation, V1 picked
+        #: ``search_composed`` on 4 of 427 turns and scored worse than this.
+        #: ``V1-full`` is the four-tool agent the comparison needs -- parity
+        #: belongs to the experiment (D42), not to what ships.
+        self.tool_names = tuple(DEFAULT_TOOLS if tool_names is None else tool_names)
+        self.name = variant_name("V1", self.tool_names)
         self.fallbacks = 0
         self._graph: Any | None = None
 

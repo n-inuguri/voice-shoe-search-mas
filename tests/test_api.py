@@ -245,6 +245,44 @@ def test_stored_audio_is_evicted_rather_than_growing_without_bound() -> None:
     assert ids[0] not in live.audio
 
 
+def test_every_thinking_variant_gets_a_rewriter_wired() -> None:
+    """S2 raises rather than silently doing S1 when no rewriter is attached,
+    which is the right design and made this a 500 instead of a wrong answer.
+
+    The harness attached one and the API did not, so a turn that chose
+    ``search_rewritten`` died in the browser while the identical turn passed
+    under eval -- the measurement and the product disagreeing about what the
+    system is. V0 is excluded because it has no tools and no model call.
+    """
+    from shoesearch.api.app import VARIANTS, build_architecture
+    from shoesearch.config import Config
+
+    class RecordingTools:
+        def __init__(self) -> None:
+            self.routers: list[object] = []
+
+        def attach_rewriter(self, router, role: str = "retrieval") -> None:  # noqa: ANN001
+            self.routers.append(router)
+
+    for variant in VARIANTS:
+        if variant == "v0":
+            continue
+        tools = RecordingTools()
+        router = object()
+        build_architecture(variant, tools, router, Config())
+        assert tools.routers == [router], f"{variant} never wired a rewriter"
+
+
+def test_the_ui_defaults_to_the_variant_that_reaches_results_first() -> None:
+    """D43: V2 is the latency candidate -- 1.52 s to results against V1's
+    2.78 s p50, because composing the reply is off the critical path."""
+    import inspect
+
+    from shoesearch.api.app import build_live
+
+    assert inspect.signature(build_live).parameters["variant"].default == "v2"
+
+
 def test_an_unknown_variant_fails_before_anything_expensive_loads() -> None:
     """``build_live`` loads an index and a CLIP encoder, about six seconds of
     work. A typo in the variant should cost a message, not six seconds and

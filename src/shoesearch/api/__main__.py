@@ -16,7 +16,7 @@ from shoesearch.config import load_config
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", default="v1", choices=("v0", "v1", "v2", "v3"))
+    parser.add_argument("--variant", default="v2", choices=("v0", "v1", "v2", "v3"))
     parser.add_argument("--model", default="fashion", help="a key from [embedding.models]")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

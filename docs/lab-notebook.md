@@ -12,6 +12,29 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: D43 applied, and a tenth fault that ran the other way
+- Question: what changes in the code once the gate has failed?
+- Setup: commit after 0754c17, 395 tests.
+- **Applied.** V1 and V2 now default to the two search tools and are named `V1` and `V2`;
+  the four-tool agents parity needs are `V1-full` and `V2-full`. The name is derived from
+  the tool set by `toolmenu.variant_name`, never passed, so a run file cannot record a
+  four-tool agent under a two-tool name. The UI and `--variant` now default to V2.
+- **The tenth measurement fault, and the first that ran the other way.** `build_live`
+  constructed the architecture inline and never called `attach_rewriter`, while the harness
+  always did. So from D42 onward, a V3 turn that chose `search_rewritten` raised a
+  `RuntimeError` in the browser while the identical turn passed under eval -- about 2% of
+  V3's turns and 4.4% of V1's. Every earlier fault this milestone made the *measurement*
+  wrong; this one made the *product* wrong and left the measurement right, which is worse,
+  because the harness kept reporting a system that was no longer the one being served.
+- Two things made it survivable. `search_rewritten` **raises rather than quietly falling
+  back to S1** -- a strategy that silently became a different strategy would have been the
+  worst possible failure for a comparison whose whole subject is which strategy wins -- so
+  it failed loudly. And it was invisible because it was untestable: `build_live` needs an
+  index and a CLIP encoder on disk. Extracting `build_architecture` made it a three-line
+  test over every variant. Recorded as D44.
+- What it means / next step: the harness and the API construct architectures through two
+  different functions. That is the actual defect; the missing rewriter was a symptom.
+
 ## 2026-11-26: re-validation with S2 available — predictions, written before the run
 - Question (D40): with S2 on the menu, does any multi-agent variant beat the single agent?
   The answer decides whether V4 routes to V2/V3 or becomes a V0/V1 router.
