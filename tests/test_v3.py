@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from shoesearch.agents.interface import SessionState, ShowResults, Speak, Utterance
-from shoesearch.agents.v3_specialist_team import V3SpecialistTeam
+from shoesearch.agents.v3_specialist_team import DEFAULT_ROLES, ROLES, V3SpecialistTeam
 from shoesearch.llm.router import FakeLLM, ModelRouter
 from shoesearch.retrieval.search import SearchHit, SearchResult
 from shoesearch.tracing import SpanKind, Tracer
@@ -258,8 +258,13 @@ async def test_the_talker_is_never_shown_the_results() -> None:
 
 @pytest.mark.asyncio
 async def test_every_specialist_counts_against_the_same_turn() -> None:
-    """Five calls on one turn, or the comparison with V1 understates the cost."""
-    agent, _, router = build()
+    """Five calls on one turn, or the comparison with V1 understates the cost.
+
+    Run on the five-role team deliberately: the shipping V3 has four roles
+    (D38), but the accounting claim is strongest at the widest fan-out, and
+    `V3-full` is what the pilot and the ablation reference were measured on.
+    """
+    agent, _, router = build(roles=frozenset(ROLES))
     await collect(agent, "men's leather boots")
 
     purposes = [c.purpose for c in router.calls]
@@ -274,9 +279,12 @@ async def test_every_specialist_counts_against_the_same_turn() -> None:
 
 @pytest.mark.asyncio
 async def test_every_branch_span_is_parented_to_the_turn() -> None:
-    """D20: a shared parent stack cannot survive a fan-out."""
+    """D20: a shared parent stack cannot survive a fan-out.
+
+    Five roles, for the widest fan-out the architecture can produce.
+    """
     tracer = Tracer()
-    agent, _, _ = build(tracer=tracer)
+    agent, _, _ = build(tracer=tracer, roles=frozenset(ROLES))
 
     with tracer.span("turn", SpanKind.TURN) as turn:
         await collect(agent, "men's leather boots")
@@ -427,7 +435,7 @@ async def test_switching_a_role_off_removes_exactly_its_model_call(
 @pytest.mark.asyncio
 async def test_a_full_team_calls_all_five() -> None:
     """The control for the test above: without a lesion, every role spends."""
-    agent, _, router = build()
+    agent, _, router = build(roles=frozenset(ROLES))
     await collect(agent, "men's leather boots")
     assert set(purposes(router)) == {
         "v3_talk",
@@ -555,8 +563,11 @@ async def test_without_the_preference_agent_downstream_sees_nothing_recorded() -
 def test_an_ablation_is_named_for_the_role_it_drops() -> None:
     """The run file has to say which lesion produced it. Naming it after the
     role is what lets five result files be paired without a side note."""
-    full, _, _ = build()
-    assert full.name == "V3"
+    shipping, _, _ = build()
+    assert shipping.name == "V3", "the default is the four-role team (D38)"
+
+    full, _, _ = build(roles=frozenset(ROLES))
+    assert full.name == "V3-full", "the five-role team keeps a name of its own"
 
     lesion, _, _ = build(roles=frozenset({"talker", "intent", "preference", "retrieval"}))
     assert lesion.name == "V3-no-critic"
@@ -569,3 +580,55 @@ def test_an_unknown_role_is_refused() -> None:
     """A typo must not silently produce a full team wearing a lesion's name."""
     with pytest.raises(ValueError, match="unknown roles"):
         build(roles=frozenset({"talker", "critick"}))
+
+
+# --- D38: what V3 ships with ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_shipping_team_has_four_roles_and_no_intent_agent() -> None:
+    """D38. The ablation measured the intent agent as free -- identical at k=5,
+    nominally ahead at k=1 -- for 7.3 model calls a session, so it is defaulted
+    off. Its heuristic replacement is what the model path already fell back to
+    on an unreadable reply.
+    """
+    agent, _, router = build()
+
+    assert agent.roles == DEFAULT_ROLES
+    assert agent.ablated == frozenset({"intent"})
+
+    await collect(agent, "men's leather boots")
+
+    spent = [c.purpose for c in router.calls]
+    assert "v3_intent" not in spent
+    assert sorted(spent) == ["v3_critic", "v3_preference", "v3_retrieval", "v3_talk"]
+
+
+@pytest.mark.asyncio
+async def test_the_shipping_team_still_reaches_s1_without_an_intent_agent() -> None:
+    """The role V3 exists for must survive losing the agent that fed it.
+
+    ``refers_to`` is what makes composed search reachable, and the intent agent
+    was its only producer. If defaulting that agent off cost S1, D38 would be
+    deleting the team's reason to exist rather than three calls of overhead.
+    """
+    agent, tools, _ = build(retrieval=COMPOSED)
+    session = SessionState(session_id="t")
+    session.record_results(
+        [SearchHit(item_id=f"item-{n}", score=1.0, rank=n + 1) for n in range(3)]
+    )
+
+    events = await collect(agent, "that one but in suede", session)
+
+    assert tools.composed == [("item-0", "in suede")]
+    shows = [e for e in events if isinstance(e, ShowResults)]
+    assert shows and shows[0].strategy == "v3_search_composed"
+
+
+def test_the_five_role_team_is_still_reachable_for_reproducibility() -> None:
+    """Every number on the record was measured on five roles. Defaulting the
+    intent agent off must not make the pilot and the ablation reference
+    unreproducible, so the full team keeps a name."""
+    full, _, _ = build(roles=frozenset(ROLES))
+    assert full.name == "V3-full"
+    assert full.ablated == frozenset()

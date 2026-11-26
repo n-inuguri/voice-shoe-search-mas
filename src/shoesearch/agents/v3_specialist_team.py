@@ -69,11 +69,24 @@ from shoesearch.llm.router import ModelRouter
 #: imported rather than copied. A different prompt would confound prompt with
 #: architecture in any V2-versus-V3 latency comparison, and the prompt took two
 #: rounds of measurement to get right (D33).
-__all__ = ["V3SpecialistTeam", "TALKER_PROMPT", "ROLES"]
+__all__ = ["V3SpecialistTeam", "TALKER_PROMPT", "ROLES", "DEFAULT_ROLES"]
 
 #: The five specialists, in the order a turn uses them. An ablation names the
-#: ones to switch off.
+#: ones to switch off, always relative to this full set, so every run on the
+#: record keeps its label.
 ROLES = ("talker", "intent", "preference", "retrieval", "critic")
+
+#: What V3 ships with: four roles, no intent agent (D38). The ablation measured
+#: intent as free -- identical to the full team at k=5 and nominally ahead at
+#: k=1, 0.733 against 0.683 -- for 7.3 model calls a session. Its heuristic
+#: replacement is what the model path already fell back to on an unreadable
+#: reply, so the call was spending an 8B model on re-deriving a default. Its
+#: third output, ``attributes``, was never read by any downstream prompt.
+#:
+#: The agent is defaulted off rather than deleted so that every number on the
+#: record stays reproducible: ``V3-full`` still runs the five-role team that
+#: produced the pilot and the ablation reference.
+DEFAULT_ROLES = frozenset(ROLES) - {"intent"}
 
 #: What a switched-off talker says. Fixed text, no model call -- the ablation
 #: must not cost the turn its ``Speak`` event, because the interface promises
@@ -189,6 +202,13 @@ class V3SpecialistTeam:
     that call was buying anything. A role whose removal costs nothing is three
     model calls per session of pure overhead, and the honest thing to do with
     it is delete it.
+
+    The ablation did exactly that to the intent agent: **V3 now ships with four
+    roles** (D38), and `V3-full` reproduces the five-role team. The ablation's
+    verdict on the rest: the critic is the only role that pays (0 wins to 6 at
+    k=5 without it, p=0.031), the talker is free on accuracy and kept for the
+    ~335 ms to first speech (D35), and preference and retrieval are unresolved
+    at n=60.
     """
 
     def __init__(
@@ -209,14 +229,22 @@ class V3SpecialistTeam:
         #: critic is the exception: switching it off removes the retry cycle,
         #: because the retry *is* the mechanism and there is no heuristic
         #: stand-in for an opinion.
-        self.roles = frozenset(ROLES) if roles is None else frozenset(roles)
+        self.roles = DEFAULT_ROLES if roles is None else frozenset(roles)
         unknown = self.roles - set(ROLES)
         if unknown:
             raise ValueError(f"unknown roles {sorted(unknown)}")
         self.ablated = frozenset(ROLES) - self.roles
-        self.name = (
-            "V3" if not self.ablated else "V3-no-" + "-".join(r for r in ROLES if r in self.ablated)
-        )
+        #: ``V3`` is the shipping four-role team (D38); ``V3-full`` is the
+        #: five-role team the pilot and the ablation reference were measured
+        #: on. Every other configuration is named for the roles it drops,
+        #: relative to the full set -- so ``V3-no-intent`` still names the
+        #: lesion that produced D38, and is the same team as plain ``V3``.
+        if self.roles == DEFAULT_ROLES:
+            self.name = "V3"
+        elif not self.ablated:
+            self.name = "V3-full"
+        else:
+            self.name = "V3-no-" + "-".join(r for r in ROLES if r in self.ablated)
         self.tools = tools
         self.router = router
         self.top_k = top_k

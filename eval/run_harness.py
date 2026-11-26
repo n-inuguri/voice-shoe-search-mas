@@ -95,11 +95,16 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             }
         router = ModelRouter(backends, default="reasoner", tracer=tracer)
         return V2TalkerReasoner(tools, router, config.retrieval.top_k)
-    if name == "V3" or name.startswith("V3-no-"):
+    if name == "V3" or name == "V3-full" or name.startswith("V3-no-"):
         # ``V3-no-critic``, ``V3-no-preference`` and so on: the ablation. The
         # switched-off role still gets a backend entry, because an ablation
         # that also changed the router's shape would confound the two.
         roles = None
+        if name == "V3-full":
+            # The five-role team the pilot and the ablation reference were
+            # measured on. Plain ``V3`` is now four roles (D38), so the
+            # historical runs need a name of their own to stay reproducible.
+            roles = frozenset(V3_ROLES)
         if name.startswith("V3-no-"):
             off = set(name.removeprefix("V3-no-").split("-"))
             unknown = off - set(V3_ROLES)
@@ -232,9 +237,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--variants",
         default="V0,V1",
-        help="comma-separated, e.g. V0,V1,V2,V3. A V3 ablation is named for the role it "
-        "switches off: V3-no-critic, V3-no-preference, V3-no-talker, V3-no-intent, "
-        "V3-no-retrieval",
+        help="comma-separated, e.g. V0,V1,V2,V3. V3 is the shipping four-role team "
+        "(D38); V3-full is the five-role team. A V3 ablation is named for the role it "
+        "switches off, relative to the full set: V3-no-critic, V3-no-preference, "
+        "V3-no-talker, V3-no-intent, V3-no-retrieval",
     )
     parser.add_argument("--model", default="fashion")
     parser.add_argument(

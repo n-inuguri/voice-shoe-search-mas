@@ -12,6 +12,19 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: D38 applied — V3 ships with four roles
+- Change: the intent agent is defaulted off. `V3` is now talker, preference, retrieval and
+  critic; `V3-full` reproduces the five-role team. Commit follows this entry; 357 tests pass.
+- Why defaulted off rather than deleted: every number on the record -- the pilot, the D37 fix
+  run, the ablation reference -- was measured on five roles. Deleting the code would make them
+  unreproducible, which costs more than the dead code saves. `V3-no-intent` resolves to the
+  same team as `V3`, so the decision reads the same from either direction.
+- Two things checked rather than assumed, both now tests: the shipping team **still reaches S1
+  composition** (`refers_to` was the intent agent's only consumer, and the heuristic supplies
+  it), and it spends exactly four purposes per turn with `v3_intent` absent.
+- Cost: 43.7 -> 36.4 model calls and 14,534 -> 11,943 tokens per session, at unchanged
+  accuracy (0.733 / 0.967, paired 0-0 against the five-role team at k=5).
+
 ## 2026-11-26: the two free roles are free together, and the leanest V3 still costs 2.1x V1
 - Question: the ablation found `no-talker` and `no-intent` each cost nothing in accuracy.
   Roles can interact, so "free separately" does not entail "free together". `V3-no-talker-intent`
