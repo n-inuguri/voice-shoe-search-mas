@@ -2,7 +2,7 @@
 
 I am building a voice-driven shoe-search assistant as an experiment platform. The point is
 not the shoes. The point is to compare a conventional NLU pipeline, a single agent with
-tools, and three multi-agent architectures on the same task, with the same retrieval, the
+tools, and several multi-agent architectures on the same task, with the same retrieval, the
 same evaluation harness and the same hardware — and find out which of them is actually
 worth the money.
 
@@ -14,7 +14,7 @@ disagreement that remains is the useful part.
 
 I also found that the most-quoted numbers from the most recent of them are wrong in
 circulation — eight of them, when I checked against the paper. Then I turned the same
-scepticism on my own evaluation harness and found four more faults there, each of which
+scepticism on my own evaluation harness and found eleven more faults there, each of which
 would have produced a confident and wrong answer about whether agents help. Those two
 sections turned out to be the most practical thing here, so they get their own headings.
 
@@ -249,10 +249,11 @@ the rig to produce my own, and it is the part of this post I would most like som
 away.
 
 Every source above compares architectures. None of them can tell you whether *your*
-comparison is sound. Mine was not, eight times in one milestone, and each fault would have
+comparison is sound. Mine was not, eleven times in one milestone, and each fault would have
 produced a confident, publishable, wrong answer about whether agents help. One of them did:
-I published the wrong answer to myself and had to withdraw it a day later. Here are the ones
-that generalise.
+I published the wrong answer to myself and had to withdraw it a day later. One of them is in
+this post, and I have left the correction visible rather than quietly editing the number.
+Here are the ones that generalise.
 
 **The measurement apparatus was billed to the thing being measured.** My simulated shopper is
 an LLM; it takes about a second to decide what to say next. That second happens inside the
@@ -363,8 +364,45 @@ a fifth — so a fifth of my headline number was never about the agent at all. T
 happened to me once before on this project: an earlier baseline bug, once fixed, improved its
 score by **5.8×**, and everything measured against it until then was worthless.
 
-None of these are exotic. Seven of the eight are in the measurement code rather than the
-system, and every one was found by running something — not by thinking harder, and in four
+Three more arrived after I first drafted this section, and they are the three I would now
+lead with, because each breaks a different assumption the earlier eight all shared.
+
+**A control that could not fail.** Section 8 of this post reports that my talker-reasoner
+variant tied the single agent on 60 of 60 sessions — 0 wins, 0 losses, identical result
+sequences — and I presented that exact tie as evidence the apparatus was sound. It was not
+evidence of anything. Both architectures were choosing from a menu of **two** tools, and with
+two tools there is almost nothing to choose; the tie was a property of the menu, not of the
+architectures. When I later gave every variant the same four tools, so that the comparison
+was about architecture rather than toolbox, the two disagreed on three of the sixty. A
+control that cannot fail is not a control, and the way this one presented itself — a perfect,
+suspiciously clean tie — was precisely what made it persuasive. I have left the claim
+standing in section 8 with a correction attached, because deleting it would remove the only
+evidence that I made the mistake.
+
+**The instrument was right and the product was wrong.** Ten faults in, every one had made the
+*measurement* wrong while the system worked. This one ran the other way. The live app built
+its architecture through one code path and the evaluation harness built it through another,
+and only the harness wired up one of the retrieval strategies. So a turn that chose that
+strategy scored fine under evaluation and returned a 500 in the browser. Nothing in any
+metric could have shown this, because the metrics were right — the thing being measured and
+the thing being shipped had quietly stopped being the same system. If you build an
+evaluation rig and a product, write down which code path constructs the thing under test, and
+make sure it is one path.
+
+**The metric could not see the phenomenon.** I compared four retrieval strategies on how well
+they satisfied a spoken request, and the request that interested me most was negative — "not
+pull-on, I want a zip". The metric asked whether the returned shoe had what was wanted. It
+never asked whether the shoe *still had what was rejected*, and in this catalogue a single
+shoe can list both. So four strategies had been ranked on a measure structurally incapable of
+seeing the thing they differed on. Adding the absence requirement changed the ranking
+immediately: a strategy that had looked identical to the baseline separated from it. The
+general form is worth stating plainly, because it is not a bug in any line of code — **a
+metric can be perfectly implemented, perfectly reproducible, and simply not about your
+question.**
+
+None of these are exotic. Ten of the eleven are in the measurement code rather than the
+system — and the eleventh, the one that was not, is the one no metric could ever have caught.
+Every one was found by running something — not by thinking harder, and in four
 cases not by reading the aggregates either, which is the part I did not expect. Three were
 visible only in transcripts and printed replies; one needed a control run. If you are about to
 decide whether multi-agent is worth it, budget as much scepticism for your harness as for the
@@ -431,23 +469,57 @@ is exactly why it is worth writing down now rather than after.
 I will find out, because the point is to test it rather than cite it. The variants are next,
 and I will report what happens, including if it is nothing.
 
-It was nothing. Between drafting this and publishing it, the first multi-agent variant — a
-talker that speaks while a reasoner searches — came in at **exactly** the single agent's
-accuracy: 60 paired sessions, 0 wins, 0 losses, 60 ties, at both k=1 and k=5, with identical
-result sequences in every session. Which, once measured, is obvious: the talker never touches
-retrieval, so it cannot change what gets found. It does what it was built for — it speaks
-about a third of a second sooner — and that is a latency result, not a capability one. The
-detail of how much that costs, and whether the variants that *do* touch retrieval behave
-differently, belongs in the next post rather than this one. For here the point is only that
-Google's threshold made a falsifiable prediction about my task, I wrote it down before
-building, and it held.
+It was nothing. Between drafting this and publishing it, I built the multi-agent variants and
+ran the comparison, against a pass bar I had fixed in writing beforehand: some variant must
+beat the single agent, paired, at p < 0.05. **Nothing did.** The talker-reasoner is 3–0 up at
+k=1 (p=0.25); the specialist team is 6–12 *down* at k=1 and 3–1 up at k=5. Not one result
+reaches significance in either direction, so the planned router over the multi-agent variants
+was dropped and became a router over the pipeline and the single agent, which at least has a
+measured difference to route on.
+
+A correction belongs here, because it is the fault I described in section 6 landing on this
+post's own evidence. My first version of this paragraph reported that the talker-reasoner tied
+the single agent on 60 of 60 sessions and treated that perfect tie as a sign the rig was
+sound. It was an artefact: both variants were choosing between two tools, and two tools is
+barely a choice. Given four tools each, they disagree on three sessions. The underlying
+conclusion survives — the talker still never touches retrieval, so it still cannot change what
+gets found, and it still speaks about a third of a second sooner, which is a latency result
+rather than a capability one — but the *evidence* I offered for it was worthless, and it was
+worthless in the most flattering possible way.
+
+Two caveats I would want applied to anyone else's version of this result. First, **my ceiling
+binds**: the single agent is already at 96.7% at k=5, with the easy and medium bands pinned at
+1.000, so on this split a k=5 improvement is not measurable even if it exists. The honest
+statement is *not measurable here*, not *not real*. Second, the one durable difference between
+the architectures was **behavioural rather than scored**: handed the identical four-tool menu,
+the specialist team's retrieval agent used the refinement strategy on 83% of turns and the
+single agent on 0.9%. Narrowing an agent's job changes what it reaches for. That is a real
+finding about multi-agent systems, and the accuracy numbers cannot show it.
+
+Then one more result arrived that I think matters more than the scores. I built a third
+retrieval strategy, measured it offline against the other two, and it won clearly — the best
+of the lot, at a fraction of the cost of the nearest rival. I put it on every agent's menu and
+re-ran the sessions. The specialist team, which refines constantly, picked it **zero times out
+of 431 turns**. The single agent with the full menu picked it 8 times out of 430. I predicted
+this in writing before the run and it still surprised me to see the zero.
+
+The strategy was not the problem; it is still the best retriever I have when something calls
+it. What the agents lack is not a better instrument but the judgement to reach for the right
+one — and that is the same wall from the other side, because giving the single agent more
+tools made it *worse*, not better. If you are deciding whether to build multi-agent, this is
+the shape I would look for first: before adding coordination, check whether your agent can
+already choose correctly among the capabilities it has. Mine could not, and every capability I
+added after that point was free to ignore.
+
+For here the point is only that Google's threshold made a falsifiable prediction about my
+task, I wrote it down before building, and it held.
 
 ---
 
 One last thing I did not expect to learn. The most valuable half-hour here was not any of the
 four papers. It was checking the numbers everybody repeats about the newest one, and finding
 that eight of them were wrong — then turning the same scepticism on my own harness and
-finding eight more. If you are about to make an architecture decision on the strength of a
+finding eleven more. If you are about to make an architecture decision on the strength of a
 statistic, go and read the paper. Then go and read your own evaluation code, and the raw
 output it is summarising.
 

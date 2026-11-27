@@ -51,27 +51,51 @@ docs/             architecture/, blog/, decisions.md, plan.md, licenses.md, lab-
 tests/
 ```
 
-## Previous milestone: M1, complete 2026-11-18 (due Fri 2026-11-20)
+## Previous milestone: M1, baseline retrieval, complete 2026-11-18 (GO)
 
-All six must-haves and all three stretch items done. **Go/no-go verdict: GO**, against the D17 bar.
-Headline: retrieval finds the right *kind* of shoe reliably (natural-language attribute precision@10
-~20x chance) but cannot single out one shoe, because ~125 satisfy any four-attribute description
-equally. S1 composition roughly doubles both baselines, so refinement is the mechanism, not a
-feature. Full numbers in `docs/lab-notebook.md`; decisions D14 to D19 in `docs/decisions.md`.
+Retrieval finds the right *kind* of shoe reliably (~20x chance on natural-language attribute
+precision@10) but cannot single out one shoe: ~125 satisfy any four-attribute description
+equally. S1 composition roughly doubles both baselines, so **refinement is the mechanism, not
+a feature**. Decisions D14 to D19.
 
-Carried into M2 from M1:
-- ~~Warm the CLIP text encoder at startup.~~ Done 2026-11-19. It was three costs, not one:
-  encoder construction, a first encode per token-tensor shape (MPS compiles per shape), then
-  steady state. `tools.warm()` does both halves at the `n=1` shape every online turn uses.
-- ~~V1 still runs a literal fake LLM, and the shopper is still scripted, so no V0-versus-V1
-  number means anything about agents yet.~~ **Retired 2026-11-20.** V1 thinks with
-  `qwen3:8b` (D26) and the shopper is `llama3.2-vision:11b` (D28). Both defaults stay
-  fake/scripted, because that is what runs free and deterministically in CI; the harness
-  now assembles its caveats from what actually ran, so a stale one cannot be quoted.
-  What remains to be said: the LLM shopper is more natural than the script, not natural —
-  it still works from a list of attributes it was handed.
+## Previous milestone: M2, voice and a real baseline, complete 2026-11-26 (due Fri 2026-11-27)
 
-## Current milestone: M2, due Fri 2026-11-27
+**All six must-haves and both remaining stretch items done, one day early, at zero cloud spend.**
+Only the VLM enrichment stretch item is unstarted, and it is carried forward. Full numbers in
+`docs/lab-notebook.md`; decisions D20 to D48.
+
+Four things M2 established, in the order they matter:
+
+1. **The single agent beats the conventional pipeline and the multi-agent variants do not beat
+   the single agent.** V1 0.967 satisfied@5 [0.917, 1.000] against V0's 0.833, 8 paired wins to
+   0, at ~100x the latency. D40's gate, fixed in writing beforehand, **failed**: no variant
+   reaches p < 0.05 against V1, so V4 became a V0/V1 router (D43). The literature's prediction,
+   written down before building, held.
+2. **The deficit is tool *selection*, not tool quality.** S3 is the best refinement strategy
+   measured offline and was picked 0 times in 431 turns by V3 and 8 in 430 by V1-full (D48).
+   Giving V1 more tools made it *worse* (D43a). Both are the same wall. No further retrieval
+   strategy gets built until an agent can be shown to choose the right one.
+3. **The one durable architecture finding is behavioural, not scored.** Given the identical
+   menu, V3's retrieval specialist composes on 83% of turns and V1 on 0.9%. Narrowing an
+   agent's job changes what it reaches for; no accuracy number shows this.
+4. **The ceiling binds.** Easy and medium satisfied@5 are pinned at 1.000, so a k=5 win is not
+   measurable on the dev split even if real. Say *not measurable here*, never *not real*.
+
+**Eleven apparatus faults** were found in M2 — ten in the measurement, one (D44) in the product
+while the measurement stayed right. The instrument has been wrong more often than the system.
+Two of the eleven are worth carrying as rules: a control that cannot fail is not a control
+(the vacuous V1/V2 tie), and a metric can be perfectly implemented and simply not about your
+question (cons@10 could not see negation, D45).
+
+Carried into M3 from M2:
+- VLM enrichment on a ~5k subset, the one unstarted M2 stretch item.
+- **D21 is still proposed**: the STT checkpoint was chosen on synthetic speech, so confirm it
+  on recorded audio.
+- H5 (false attribute claims) is still unimplemented.
+- The ceiling problem: a held-out split, a k=1-weighted metric or a near-duplicate catalogue
+  subset would make V3's k=5 advantage measurable and let D40's gate be re-run.
+
+### M2's checklist, as it was delivered
 
 Voice and a real baseline. A spoken session works end to end and its latency is measured.
 
@@ -139,8 +163,32 @@ Stretch:
       tool *selection*, not tool quality — D43(a) from the other side — so no further
       retrieval strategy is built until an agent can be shown to choose the right one (D48))
 
-**Blog 1** is an M2 deliverable.
 
-Out of scope for M2: multi-agent variants (V2 to V4), Azure deployment.
+## Current milestone: M3, due Fri 2026-12-04
+
+Why the agents choose badly, and the hosting decision. V2 and V3 already pass the shared
+harness, so M3 is no longer about building variants — D43 and D48 changed what is left.
+
+Must:
+- [ ] Failure labelling against the MAST taxonomy, on the runs already recorded. D48 gives the
+      first clean quantitative handle on a failure *mode* rather than an outcome; this turns
+      that into counts per category
+- [ ] V4 as a V0/V1 router (D43), with the routing decision traced and its classifier's errors
+      measured separately from the branches' latency
+- [ ] Settle the tool-selection question D48 opens: is it the prompt, the menu's wording, or
+      the model? Cheapest discriminating experiment first, in `experiments/`, before any build
+- [ ] **Decision gate: D12, the Azure hosting option.** Ask before creating anything; the
+      100 USD cap and the no-always-on rule stand
+- [ ] Lab-notebook entries as results land
+
+Stretch:
+- [ ] VLM enrichment as an overnight job on a ~5k subset (carried from M2)
+- [ ] Confirm D21's STT checkpoint on recorded audio
+- [ ] Lift the ceiling (held-out split, k=1-weighted metric, or near-duplicate subset) and
+      re-run D40's gate
+
+**Blog 2** is an M3 deliverable. Blog 1 shipped with M2.
+
+Out of scope for M3: a second agent framework, any always-on cloud resource.
 
 If behind schedule, the cut order is in `docs/plan.md` ("Effort check"). Never cut: V0, V1, one multi-agent variant, the eval harness and the lab notebook.
