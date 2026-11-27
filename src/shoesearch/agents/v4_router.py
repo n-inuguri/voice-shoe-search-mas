@@ -13,6 +13,17 @@ version of this docstring paired a delta measured on the *four-tool* V1 with
 latencies from a third run (D53). That makes H6 answerable, which the
 original V4 no longer could.
 
+**It worked, and that is not the usual outcome here.** On the dev split, 60
+sessions and 438 turns with the LLM shopper, V4 **ties V1** at every k and on
+both metrics: satisfied@1 0.750 against 0.733 (8-7 paired, p=1.0000), @5 0.950
+against 0.967, and constraint precision@5 0.597 against 0.603 (-0.007
+[-0.073, +0.060], not separated). It **beats V0** at @1 0.750 against 0.467,
+20-3, p=0.0005. And it costs about half: 7.7 calls per session against 14.0,
+2,145 tokens against 3,695, mean turn to results 1,618.7 ms against 3,030.1 ms.
+The classifier sends 47.3% of turns to V0 and 52.7% to V1, for 0.92 ms in total
+across all 438 turns. Read the mean and not the median, which shows only 19%
+because more than half the turns sit in the V1 branch (D54).
+
 **The classifier makes no model call, and that is the whole design.** A router
 that asks a model which branch to take has already paid the expensive branch's
 price before it chooses; it could only ever be V1 plus overhead. So the

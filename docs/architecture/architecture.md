@@ -138,7 +138,7 @@ These are hypotheses to test, not claims. Negative results are acceptable.
 - **H3:** V2 sharply reduces time to first response versus V1 without lowering success@k.
 - **H4:** V3 helps on hard targets (many near-duplicates) but not on easy ones, and costs more latency.
 - **H5:** A critic reduces the rate of false attribute claims.
-- **H6:** V4 gives the best success per second of latency and per unit of compute. **Re-aimed by D43:** the original V4 routed to V2 or V3, whose premise the re-validation refuted -- a router whose expensive branch is not better can only lose. V4 now routes between V0 and V1, the one pair with a measured difference to trade on (+0.267 at k=1, 19 paired wins to 3, p=0.0009, at ~85x the latency; corrected by D53), which is what keeps H6 answerable at all.
+- **H6:** V4 gives the best success per second of latency and per unit of compute. **Re-aimed by D43:** the original V4 routed to V2 or V3, whose premise the re-validation refuted -- a router whose expensive branch is not better can only lose. V4 now routes between V0 and V1, the one pair with a measured difference to trade on (+0.267 at k=1, 19 paired wins to 3, p=0.0009, at ~85x the latency; corrected by D53), which is what keeps H6 answerable at all. **Answered, positively, 2026-11-27 (D54):** V4 ties V1 at every k and on both metrics (satisfied@1 0.750 against 0.733, 8-7 paired, p=1.0000; constraint precision@5 -0.007 [-0.073, +0.060], not separated) while beating V0 at @1 0.750 against 0.467, 20-3, p=0.0005, and costs about half of V1: 7.7 calls per session against 14.0 and a mean turn of 1,618.7 ms against 3,030.1 ms. This is the only hypothesis in the project where an architecture beat its comparator on cost without losing accuracy.
 
 ## 8. Resource budget
 

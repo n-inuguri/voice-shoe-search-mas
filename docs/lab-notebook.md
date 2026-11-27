@@ -12,6 +12,67 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: V4 routes half the turns to V0 and keeps V1's accuracy, the project's first architecture win
+
+- Question: H6. Does a router over V0 and V1 buy V1's accuracy at less than V1's cost? D43
+  made this the only version of V4 with a measured premise, since D40's gate had just
+  failed and a router whose expensive branch is not better can only lose.
+- Setup (models, data, seed, commit): `eval/runs/v4-dev.json`, 60 sessions and 438 turns
+  over the 20 dev targets at seeds 17, 18 and 19. V1 branch thinks with `qwen3:8b` (D26),
+  shopper is `llama3.2-vision:11b` (D8, D28), `--agent-backend ollama`. Spans in
+  `eval/runs/traces-dev.jsonl`, 2,517 of them. Compared against V0 and the **shipped**
+  V1 from `eval/runs/pilot-dev-negation-fixed.json`, paired on (target, seed), 60 of 60
+  overlapping for both. Numbers from the commit that adds this entry.
+- Result (numbers):
+  - **The classifier splits the traffic nearly evenly: 47.3% to V0 (207 turns), 52.7% to
+    V1 (231).** The reasons divide as the design predicted: all 207 V0 routes are "parse
+    adds a constraint"; the V1 routes are 138 (31.5%) "parse restates what is already
+    standing" and 93 (21.2%) "nothing in the vocabulary matched".
+  - **The classifier is free.** `router.decide` costs p50 0.0013 ms, max 0.0531 ms, and
+    **0.92 ms in total across all 438 turns**. D51 recorded this as 0.0 ms, which was
+    true at the resolution then available and is now measured properly.
+  - **V4 ties V1 on accuracy, at every k and on both metrics.** satisfied@1 0.750 against
+    0.733 (8-7 paired, p=1.0000), @5 0.950 against 0.967 (1-2, p=1.0000), @10 0.967
+    against 0.967 (1-1, p=1.0000). Best-turn constraint precision@5 (D52) 0.597 against
+    0.603, **-0.007 [-0.073, +0.060], 18-20 paired, not separated**.
+  - **V4 beats V0 decisively.** satisfied@1 0.750 against 0.467, **20-3 paired,
+    p=0.0005**; @5 0.950 against 0.833, 7-0, p=0.0156; @10 0.967 against 0.883, 5-0,
+    p=0.0625. Constraint precision@5 **+0.160 [+0.107, +0.217], 31-2 paired, separated**.
+  - **It costs about half of V1.** 7.7 model calls per session against 14.0 (45% fewer)
+    and 2,145 tokens against 3,695 (42% fewer). Mean turn to results 1,618.7 ms against
+    3,030.1 ms (47% less); summed over the split, 709.0 s against 1,275.7 s (44% less).
+    V4's own session rows report `model_calls` 0, because the router aggregates nothing
+    from its branches; the 462 calls were counted from the spans instead.
+  - **The median understates the saving and the mean is the honest figure.** V4's median
+    turn is 2,454.1 ms against V1's 3,021.5 ms, only 19% better, because 52.7% of turns
+    land in the V1 branch and the median therefore sits inside it. Per branch: V0 turns
+    p50 121.1 ms and p95 409.0 ms, V1 turns p50 2,836.7 ms and p95 3,667.0 ms.
+  - Bands, 21/18/21 sessions: easy @1 0.810 and @5 0.952, medium @1 0.889 and @5 1.000,
+    hard @1 0.571 and @5 0.905. Median turns to satisfied at k=5 is 2.0. Exact-item@5 is
+    0.050. Shopper as apparatus: 137,130 tokens over 438 turns, 0 unparseable replies,
+    0 of 60 sessions ending on a false accept, 12 of 60 on a repeated utterance.
+  - **Apparatus note, harmless but worth the line:** the run exited 1 while succeeding.
+    `status=$?` in the zsh runner fails because `status` is read-only in zsh, so the
+    script died after the harness had already written its output. The run file was
+    complete. Fixed to `run_status`.
+  - **A preview from a smoke run was wrong in an instructive way.** A completed 1-seed V4
+    trace showed **100% of turns routed to V0**. That was not the classifier failing: one
+    seed is weighted toward opening turns, which by their nature add constraints. The V1
+    routes come from later refinement turns. A routing split must be read over whole
+    sessions, never over a prefix of them.
+- What it means / next step: **H6 is answered, positively, and it is the first time any
+  architecture in this project has beaten its comparator on cost without losing accuracy.**
+  The mechanism is worth stating precisely, because it is not "routing works": the router
+  predicts *V0's known failure mode* rather than guessing at difficulty. D50 measured that
+  failure (V0 shows a byte-identical page on 55.5% of its turns) and it occurs exactly when
+  V0's parse finds nothing new to search with, which a vocabulary lookup can detect for
+  free. The win is a dividend of the failure labelling, not an independent idea. Two
+  caveats travel with it: the ceiling still binds at k=5 (0.950 against 0.967 is inside the
+  saturated band), which is why the constraint-precision tie matters more than the
+  satisfied@5 tie; and the split depends on how the shopper talks, as D51 warned, so these
+  numbers belong to the LLM shopper and not to a script. Next: D54 records the result, and
+  Blog 2's section 7 can be written from it.
+
 ## 2026-11-27: verifying the docs against the run files, and three figures that were quoted wrong
 
 - Question: after an edit pass over every document, do the numbers still say what the runs
@@ -22,7 +83,7 @@ Entry template:
   file the punctuation pass touched.
 - Result (numbers):
   - **The punctuation pass moved nothing.** Digit tokens are identical on both sides of the
-    diff for all ten files, including all 1,371 in `progress.md`. The two files flagged as
+    diff for all ten files, including all 1,371 in the densest one. The two files flagged as
     differing only *removed* figures (the Blog 1 material cut to Blog 2) or *added* them (a
     new file), with none altered.
   - **Three figures were quoted wrong, all of them citation errors rather than measurement

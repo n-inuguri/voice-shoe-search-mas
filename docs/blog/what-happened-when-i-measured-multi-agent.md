@@ -262,8 +262,14 @@ produced:
 | V2 | 0.597 [0.523, 0.667] | 11/60 | 5/60 |
 | V3 | 0.530 [0.450, 0.603] | 7/60 | 4/60 |
 
-Paired, V1 over V0 is **+0.140 [+0.060, +0.217], 29 wins to 10**, where the saturating metric
-gave 8-0. Roughly five times the usable comparisons out of the same sessions.
+One label matters here, because I got it wrong once already. V1, V2 and V3 in that table are
+the **four-tool** variants from the re-validation, which is what tool parity requires if the
+comparison is to be about architecture; V0 is from the pilot, since V0 has no tool menu to
+equalise. Paired, that V1 over V0 is **+0.140 [+0.060, +0.217], 29 wins to 10**, where the
+saturating metric gave 8-0. Roughly five times the usable comparisons out of the same
+sessions. The *shipped* two-tool V1 scores higher on the same metric, 0.603, and I keep the
+two apart on purpose: quoting one agent's number under the other's name was one of three
+citation errors I found later by re-deriving every figure from the run files.
 
 Two things make this worth more than a harder split would have been. It is computed from runs
 **already on disk**, so every comparison I had already recorded gained resolution
@@ -271,6 +277,70 @@ retroactively, where regenerating the task would have invalidated them instead. 
 changed no verdict**. No variant beats V1 on the new metric either. That is the same answer
 from an instrument that could have given a different one, which is worth considerably more
 than the same answer from an instrument that could not.
+
+---
+
+## 7. The one thing that worked, and why it is not "routing works"
+
+Everything above is negative. The last piece is not, and the reason it worked is more
+specific than the result.
+
+The original plan had a hybrid router, V4, sending easy turns to the cheap pipeline and hard
+ones to a multi-agent variant. Section 1 killed that: a router whose expensive branch is not
+better than the single agent can only lose, because it adds a classifier's mistakes and
+latency and buys nothing. So I rebuilt V4 around the one pair I had an actual measured gap
+between, the conventional pipeline and the single agent. V1 beats V0 by 0.267 at k=1, 19
+paired wins to 3, and costs about 85 times as much per turn. That is a real trade, and a
+router is exactly the shape of thing that exploits a real trade.
+
+The question was what the classifier should be. The obvious move is to ask a model which
+branch to take, and the obvious move is self-defeating: you have paid the expensive branch's
+price before you have chosen, so the best you can do is the single agent plus overhead.
+
+The classifier had to be free. Section 5 handed me one. The baseline's characteristic
+failure is showing a **byte-identical page again**, on 55.5% of its turns against the single
+agent's 7.1%. That is not random, and I knew when it happened: when V0's parse finds nothing
+new to search with. V0's parse is a vocabulary lookup costing microseconds.
+
+So V4 parses the turn. If the parse adds or changes a constraint, V0 has something new to
+search with and gets the turn. If it does not, V0 would repeat itself, so the single agent
+gets it. **The router predicts the baseline's known failure instead of guessing at
+difficulty.**
+
+Over 60 sessions and 438 turns it splits the traffic 47.3% to V0 and 52.7% to V1, and it ties
+the single agent at every k:
+
+| | V0 | **V4** | V1 |
+|---|---|---|---|
+| satisfied@1 | 0.467 | **0.750** | 0.733 |
+| satisfied@5 | 0.833 | **0.950** | 0.967 |
+| constraint precision@5 | 0.437 | **0.597** | 0.603 |
+| model calls per session | 0 | **7.7** | 14.0 |
+| tokens per session | 0 | **2,145** | 3,695 |
+| mean turn to results | 38 ms | **1,619 ms** | 3,030 ms |
+
+Paired against the single agent: 8-7 at k=1, 1-2 at k=5, 1-1 at k=10, every p at 1.00, and on
+the metric with headroom **-0.007 [-0.073, +0.060], not separated**. Against the baseline:
+**20-3 at k=1, p=0.0005**, and **+0.160 [+0.107, +0.217], 31-2** on constraint precision.
+
+So it holds the single agent's accuracy for **45% fewer model calls, 42% fewer tokens and 47%
+less mean latency per turn**. The classifier costs **0.92 milliseconds in total across all 438
+turns**.
+
+Two things keep me honest about it.
+
+**Read the mean, not the median.** V4's median turn is 2,454 ms against 3,022 ms, which looks
+like a thin 19% win. That is an artefact: 52.7% of turns land in the expensive branch, so the
+median sits inside that branch and barely moves. The mean is where the saving is visible, and
+it is the mean that reflects what you pay.
+
+**It is one result, and it is a dividend of the failure labelling.** The win did not come from
+routing as an idea. It came from having measured a specific failure mode well enough to
+predict it for free. A router built on an intuition about which turns are "complex" would have
+had no such premise, which is exactly why I refused to build one until something was worth
+routing to. If you take one thing from this section, take that: **the cheap classifier was
+possible because the instrumentation had already told me precisely when the cheap branch
+fails.**
 
 ---
 
@@ -289,10 +359,22 @@ than the same answer from an instrument that could not.
    errors looked like successes.
 5. **Read raw output, not just aggregates.** Every detector error above was invisible in the
    summary statistics and obvious in the first ten lines of raw text.
+6. **Spend the effort on measuring failure, not only on measuring success.** The only thing
+   that worked here was built out of a failure mode I had measured precisely enough to
+   predict for free. Good instrumentation did not just tell me what was broken; it handed me
+   the fix.
 
 The headline result of this project so far is a negative one: on this task, with these models,
 on this hardware, multi-agent architectures do not beat a single agent, and I cannot
 distinguish them at p < 0.05 even with a metric that has room to show it. I would not
-generalise that past my own task. What I would generalise is everything in sections 2, 4 and 6,
-which is not about multi-agent systems at all. It is about how hard it is to measure anything
-honestly, and how much of the work is checking the instrument rather than reading it.
+generalise that past my own task.
+
+The one thing that did work was not a multi-agent system either. It was a router with no model
+call in it, and it worked because section 5 had told me exactly when the cheap branch fails.
+Holding the single agent's accuracy at roughly half its cost is a decent result, and it came
+out of the measurement work rather than out of the architecture work.
+
+What I would generalise is everything in sections 2, 4 and 6, which is not about multi-agent
+systems at all. It is about how hard it is to measure anything honestly, how much of the work
+is checking the instrument rather than reading it, and how often the instrument is the thing
+that turns out to be broken. Eleven times, in my case, against one genuine bug in the product.

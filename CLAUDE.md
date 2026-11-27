@@ -178,8 +178,19 @@ Must:
       because V2 and V3 speak once per turn, before retrieval, so they never describe results
       and a critic has no claim to catch. Five modes are undetectable from a run file and
       print as such. D50)
-- [ ] V4 as a V0/V1 router (D43), with the routing decision traced and its classifier's errors
-      measured separately from the branches' latency
+- [x] V4 as a V0/V1 router (D43), with the routing decision traced and its classifier's errors
+      measured separately from the branches' latency (done 2026-11-27:
+      `src/shoesearch/agents/v4_router.py`, 60 sessions and 438 turns on dev with the LLM
+      shopper. **H6 answered positively, and it is the project's first architecture win.**
+      V4 **ties V1** on satisfied@1 (0.750 against 0.733, 8-7 paired, p=1.0000), @5 (0.950
+      against 0.967, 1-2) and on constraint precision@5 (0.597 against 0.603, -0.007
+      [-0.073, +0.060], not separated), while **beating V0** at @1 0.750 against 0.467,
+      20-3, p=0.0005. It costs **about half of V1**: 7.7 calls per session against 14.0,
+      2,145 tokens against 3,695, mean turn 1,618.7 ms against 3,030.1 ms. The classifier
+      routes 47.3% to V0 and 52.7% to V1 for **0.92 ms across all 438 turns**. The win is a
+      dividend of D50: the router predicts V0's measured failure (a repeated page on 55.5%
+      of turns) rather than guessing at difficulty. Read the mean, not the median, which
+      shows only 19% because most turns sit in the V1 branch. D54)
 - [x] Settle the tool-selection question D48 opens (done 2026-11-27:
       `experiments/tool_choice_probe.py`. **It is the menu and the prompt, not the model.**
       A stateless 60-turn probe reproduces the session run's tool distribution to 8.3%
