@@ -129,6 +129,15 @@ Stretch:
       syntax for "without" — the same wall V0 hit at the slot layer (D31).
       Then used in the re-validation under tool parity (D42), which **failed D40's gate**:
       no variant beats V1 at p < 0.05, so **V4 is a V0/V1 router** (D43))
+- [x] Retrieval strategy S3 (Rocchio relevance feedback), built and measured in sessions
+      (done 2026-11-26: `src/shoesearch/retrieval/rocchio.py`, reachable as `search_relevance`.
+      Best strategy offline — cons@10 0.157 held out against S2's 0.141 and S1's 0.115, at
+      ~350x less cost than S2, and the only one that can express absence (D45, D46). The
+      sharp negation rule won on dev and lost on held out, so it is built and off (D47).
+      **In sessions it changes nothing, because nothing picks it**: 8 of 430 turns for
+      V1-full, **0 of 431 for V3**, which had it on its menu throughout. The bottleneck is
+      tool *selection*, not tool quality — D43(a) from the other side — so no further
+      retrieval strategy is built until an agent can be shown to choose the right one (D48))
 
 **Blog 1** is an M2 deliverable.
 

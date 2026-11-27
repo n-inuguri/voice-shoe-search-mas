@@ -12,6 +12,50 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-26: S3 in sessions -- the offline win does not transfer, because nothing picks it
+
+- Question: `search_relevance` (S3) scored the best cons@10 of any strategy offline (D45).
+  Does that survive contact with an agent that has to *choose* it? Prediction recorded
+  before the run: **mostly it will not**, because these agents overwhelmingly do not refine
+  -- 399 of 427 turns in the re-validation were plain `search_text` -- and a strategy that
+  is never selected cannot help. If so the failure is about tool choice, not about S3.
+- Setup: `eval/run_harness.py`, dev split (20 targets x 3 seeds = 60 sessions per variant,
+  ~430 turns each), seed 17, `--shopper llm` (`llama3.2-vision:11b`), `--agent-backend
+  ollama` (`qwen3:8b`), `marqo-fashionclip`, numpy backend, top_k 10, max_turns 8,
+  commit ffdd0ee. Three arms: **V1** (shipped two-tool menu, cannot reach S3 -- the
+  control), **V1-full** (all five tools incl. `search_relevance`), **V3** (four-role team,
+  which defaults to `ALL_TOOLS` and so also carries S3). Runs in
+  `eval/runs/s3-V1.json`, `s3-V1-full.json`, `s3-V3.json`. 2h33m wall clock.
+- Result (numbers):
+  - **S3 was chosen on 8 of 430 turns by V1-full (1.9%) and on 0 of 431 turns by V3.**
+    V3's menu was verified, not assumed: `V3SpecialistTeam` defaults to `ALL_TOOLS`, which
+    now contains `search_relevance`. It had the tool for every turn and never took it.
+    V3's picks: `search_composed` 281, `search_rewritten` 79, `search_text` 71.
+  - satisfied@5 / @1, 95% bootstrap CI: V1 **0.967** [0.917, 1.000] / 0.750;
+    V1-full 0.933 [0.867, 0.983] / 0.717; V3 0.933 [0.867, 0.983] / 0.733.
+    Paired sign tests against the control: V1-full 0-2 at k=5 (p=0.50), V3 0-2 at k=5
+    (p=0.50). Nothing moves, in either direction.
+  - The seven sessions where S3 *was* picked: five identical outcomes to the control,
+    one better at k=1, one worse. Net zero on n=7.
+  - **Replication check**: V1 against its own M2 pilot run on the same (target, seed)
+    pairs came back 0-0 at k=5, 2-1 at k=1, delta +0.000/+0.017. The harness reproduces a
+    fortnight-old run across a large refactor, so the three numbers above differ by menu,
+    not by drift.
+  - Latency: V1 p50 2.70s / p95 3.30s; V1-full 2.99 / 3.62; V3 6.43 / **19.84**.
+    Cost: 14.3 calls and 3,760 tokens for V1, 37.0 and 12,434 for V3.
+  - Incidentally re-confirms D43(a) on fresh data: more tools make V1 *worse*
+    (0.967 -> 0.933 at k=5).
+- What it means / next step: the prediction held, and the bottleneck is now named. S3 is a
+  better retriever than S1 or S2 on the same query (D45) and that is still true; it simply
+  never gets asked. **The agents' deficit is tool selection, not tool quality** -- which is
+  the same wall from the other side of D43, where giving V1 more tools cost it accuracy.
+  Two things follow. First, no further retrieval strategy is worth building until an agent
+  can be shown to pick the right one; S4 would land in the same dead letter box. Second,
+  this is the first clean quantitative handle on a *failure mode* rather than an outcome,
+  and it is exactly what the M3 MAST labelling is for. Recorded as D48. S3 stays in the
+  codebase and off the shipped menu (`DEFAULT_TOOLS`, D43) -- it costs nothing there and
+  the offline number stands as the ceiling a selector would be reaching for.
+
 ## 2026-11-26: S3 (Rocchio) beats S1 and S2 at 350x less cost -- and not for the reason it was tried
 - Question: S1 adds and S2 rewrites; neither can express absence (D41, and D31 at the slot
   layer). Rocchio is the only strategy with a subtraction term. Does it rescue negation?
