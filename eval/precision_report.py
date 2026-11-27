@@ -121,7 +121,7 @@ def main() -> int:
 
     print("\n=== why this metric and not the two already on the record ===")
     print("  satisfied@5 saturates: easy and medium bands sit at 1.000, so a win there")
-    print("  cannot be seen. success@k floors at 0.000-0.050, because ~125 shoes satisfy")
+    print("  cannot be seen. success@k floors at 0.000 to 0.033, because ~125 shoes satisfy")
     print("  any four-attribute description. This one is continuous between them, and it")
     print("  is computed from runs already on disk -- the resolution is retroactive.")
     return 0

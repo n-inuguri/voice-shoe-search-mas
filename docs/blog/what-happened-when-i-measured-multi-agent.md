@@ -37,9 +37,9 @@ every comparison is like against like. Against V1:
 Not one result reaches significance in either direction. The bar was fixed in advance
 precisely so this reading could not be negotiated afterwards, and it was not met, so the
 router I had planned over V2 and V3 was dropped. V4 became a router over V0 and V1 instead,
-which is the one pair with a difference worth trading on: V1 beats V0 by +0.283 at k=1 with
-p=0.0015, and costs about a hundred times the latency, 2,662 ms against 24.5 ms to first
-result.
+which is the one pair with a difference worth trading on: V1 beats V0 by +0.267 at k=1,
+19 paired wins to 3, p=0.0009, and costs about eighty-five times the latency, 3,022 ms
+against 35.5 ms to first result.
 
 Three things make that verdict stronger than "no significant difference", and the second two
 are the reason this post is not three paragraphs long.
@@ -242,7 +242,7 @@ sessions of headroom in a run of sixty. You cannot detect an improvement against
 so the honest statement was always "not measurable", which is weaker than a result.
 
 The obvious alternative is to ask for the exact target shoe. That is worse. It **floors**:
-0.000 at k=1 for every architecture and between 0.017 and 0.050 at k=5. Roughly 125 shoes in
+0.000 at k=1 for every architecture and between 0.017 and 0.033 at k=5. Roughly 125 shoes in
 this catalogue satisfy any four-attribute description equally well, so the specific target is
 essentially never retrieved by anybody.
 

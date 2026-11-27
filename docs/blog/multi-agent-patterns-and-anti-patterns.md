@@ -454,7 +454,7 @@ On my task, voice-driven search over 50,066 shoes, a simulated shopper from a di
 model family pursuing a target it is never shown, 120 sessions over 20 development targets at
 three seeds each, with 40 more held out and untouched, the single agent finds an acceptable shoe in the top five in **96.7%** of sessions
 against the conventional pipeline's **83.3%**, winning 8 paired comparisons and losing none.
-It costs **2,662 ms against 35.5 ms** to first result, about 75×.
+It costs **3,022 ms against 35.5 ms** to first result, about 85x.
 
 Those pipeline numbers are the second set I measured. The first said 80.0%, and 10 paired
 losses, until I found that the pipeline had no concept of a negative, and told "men's shoes, not

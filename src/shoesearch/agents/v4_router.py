@@ -6,8 +6,11 @@ fixed in writing before the numbers existed, asked for any variant to beat V1
 at p < 0.05 and none did. A router whose expensive branch is not better can
 only lose -- it adds a classifier's mistakes and latency for no upside. So V4
 routes between V0 and V1, which is the one pair with a measured difference
-worth trading on: V1 beats V0 by +0.283 at k=1 (p=0.0015) and costs ~100x,
-24.5 ms against 2,662 ms to first event. That makes H6 answerable, which the
+worth trading on: the shipped V1 beats V0 by +0.267 at k=1, 19 paired wins to 3
+(p=0.0009), and costs ~85x, 35.5 ms against 3,022 ms to first event. Both halves
+are `pilot-dev-negation-fixed.json`, the same run, which is the point: an earlier
+version of this docstring paired a delta measured on the *four-tool* V1 with
+latencies from a third run (D53). That makes H6 answerable, which the
 original V4 no longer could.
 
 **The classifier makes no model call, and that is the whole design.** A router

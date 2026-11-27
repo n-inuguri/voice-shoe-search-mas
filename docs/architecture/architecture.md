@@ -138,7 +138,7 @@ These are hypotheses to test, not claims. Negative results are acceptable.
 - **H3:** V2 sharply reduces time to first response versus V1 without lowering success@k.
 - **H4:** V3 helps on hard targets (many near-duplicates) but not on easy ones, and costs more latency.
 - **H5:** A critic reduces the rate of false attribute claims.
-- **H6:** V4 gives the best success per second of latency and per unit of compute. **Re-aimed by D43:** the original V4 routed to V2 or V3, whose premise the re-validation refuted -- a router whose expensive branch is not better can only lose. V4 now routes between V0 and V1, the one pair with a measured difference to trade on (+0.283 at k=1, p=0.0015, at ~100x the latency), which is what keeps H6 answerable at all.
+- **H6:** V4 gives the best success per second of latency and per unit of compute. **Re-aimed by D43:** the original V4 routed to V2 or V3, whose premise the re-validation refuted -- a router whose expensive branch is not better can only lose. V4 now routes between V0 and V1, the one pair with a measured difference to trade on (+0.267 at k=1, 19 paired wins to 3, p=0.0009, at ~85x the latency; corrected by D53), which is what keeps H6 answerable at all.
 
 ## 8. Resource budget
 

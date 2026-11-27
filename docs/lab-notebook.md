@@ -12,6 +12,55 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: verifying the docs against the run files, and three figures that were quoted wrong
+
+- Question: after an edit pass over every document, do the numbers still say what the runs
+  say? The edit itself was punctuation only, so the real question is broader and had never
+  been asked: **has any headline figure drifted from its source?**
+- Setup: re-derived every headline number directly from `eval/runs/*.json` rather than
+  reading the prose, plus a digit-token comparison of both sides of the word-diff for every
+  file the punctuation pass touched.
+- Result (numbers):
+  - **The punctuation pass moved nothing.** Digit tokens are identical on both sides of the
+    diff for all ten files, including all 1,371 in `progress.md`. The two files flagged as
+    differing only *removed* figures (the Blog 1 material cut to Blog 2) or *added* them (a
+    new file), with none altered.
+  - **Three figures were quoted wrong, all of them citation errors rather than measurement
+    errors.** Each was right where it was first measured and wrong where it was later used.
+    - `V1 beats V0 by +0.283 at k=1 (p=0.0015)` is **reval-v1, the four-tool V1**, against
+      the pilot's V0. The shipped V1 against the same V0 in the same run is **+0.267, 19
+      paired wins to 3, p=0.0009**. The error matters because D43(a) had just concluded the
+      four-tool V1 should not ship, so V4's stated premise rested on an agent the same
+      decision had rejected. The conclusion survives the correction; only the attribution
+      was wrong.
+    - `24.5 ms against 2,662 ms, ~100x` is `pilot-dev-rebanded`, the run *before* the
+      negation fix. Like for like on `pilot-dev-negation-fixed`, whose accuracy figures sit
+      beside it everywhere, is **35.5 ms against 3,022 ms, ~85x**. Blog 1 was worse again:
+      `2,662 ms against 35.5 ms, about 75x` took V1's latency from one run and V0's from
+      another, and the ratio was arithmetically consistent with itself.
+    - `success@k` at k=5 spans **0.017 to 0.033**, not 0.017 to 0.050. The 0.050 is V2 at
+      k=10.
+  - **Everything else checked out exactly.** Verified against the run files: the gate (V2
+    3-0 at k=1 p=0.25 and 1-0 at k=5 p=1.00; V3 6-12 at k=1 p=0.2379 and 3-1 at k=5
+    p=0.625); satisfied@5 of 0.900 / 0.917 / 0.933 under parity; the shipped V1 at 0.967
+    against the four-tool 0.900, 0-4 paired, p=0.125; V3 composing on 374 of 449 turns
+    (83.3%) against V1's 4 of 427 (0.9%); V3 at 37.6 calls and 12,719 tokens against 14.2
+    and 4,070, which is 2.6x and 3.1x; S3 picked 0 of 431 by V3 and 8 of 430 by V1-full;
+    399 of 427 re-validation turns plain `search_text`; MAST over exactly 240 sessions and
+    1,732 turns with every percentage in the table reproducing; the probe's four arms at
+    8.3 / 15.0 / 56.7 / 75.0 with relevance shares 20.0 / 66.7 / 52.9 / 20.0 and floors
+    92.9 / 85.7 / 85.7 / 85.7; and the full constraint-precision table including
+    V1 minus V0 = +0.140 [+0.060, +0.217], 29-10.
+- What it means / next step: the useful part is the shape of the failure, recorded as D53.
+  **A number is correct when measured and becomes wrong when copied, because copying strips
+  the run it came from.** The Blog 1 latency sentence is the sharpest case: its two figures
+  were from different runs, yet the ratio it stated was arithmetically consistent with the
+  pair, so it read as checked. **A figure that agrees with its neighbours has not thereby
+  been checked against its source.** Re-deriving from the run files is the only thing that
+  surfaces this, and reading the prose never will. The fix that makes the class impossible
+  rather than merely caught is a results table generated from the run files instead of
+  hand-copied, which is now the revisit condition on D53.
+
 ## 2026-11-27: the ceiling lifts retroactively: the two metrics on the record bracket the useful range
 
 - Question: four decisions now carry the same caveat. D40, D43, D48 and D49 all say a result
@@ -26,7 +75,7 @@ Entry template:
   - **The diagnosis first, and it is worse than "the task is too easy".** `satisfied@5`
     saturates: 0.833 to 0.967, easy and medium at 1.000, four sessions of headroom in a
     60-session run. `success@k`, the exact target in the top k, **floors**: 0.000 at k=1
-    for every architecture, and 0.017 to 0.050 at k=5. ~125 shoes satisfy any four-attribute
+    for every architecture, and 0.017 to 0.033 at k=5. ~125 shoes satisfy any four-attribute
     description (M1), so the exact target is essentially never found. **The two metrics on
     the record bracket the useful range without covering it.** One cannot go up, the other
     cannot come off the floor.
@@ -420,7 +469,9 @@ Entry template:
 
   Paired against V1 on (target, seed): V2 is 1-0 at k=5 (p=1.00) and 3-0 at k=1 (p=0.25);
   V3 is 3-1 at k=5 (p=0.63) and **6-12 down** at k=1 (p=0.24). **Nothing clears p < 0.05 in
-  either direction.** Against the pilot's V0 all three still win at k=1: V1 +0.283
+  either direction.** Against the pilot's V0 all three still win at k=1 (note every
+  figure in this list is a **re-validation** variant, so "V1" here is the *four-tool*
+  agent, not the shipped one; D53 records where that was later misquoted): V1 +0.283
   (p=0.0015), V2 +0.333 (p<0.0001), V3 +0.183 (p=0.027). With roughly a dozen paired tests
   here, only the V0 comparisons survive a Bonferroni-style correction.
 

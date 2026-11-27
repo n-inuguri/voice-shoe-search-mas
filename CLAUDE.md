@@ -132,7 +132,7 @@ Must:
       understands negation (D31): 120 sessions, 855 turns,
       `eval/runs/pilot-dev-negation-fixed.json`. **V1 beats V0 on satisfied@5, 0.833
       [0.733, 0.917] against 0.967 [0.917, 1.000], and 8 paired wins to 0**, and
-      costs ~100x in latency, 24.5 ms against 2,662 ms to first event. **H4's shape
+      costs ~85x in latency, 35.5 ms against 3,022 ms to first event. **H4's shape
       depends on k**: at k=5 the agent helps most where satisfying shoes are scarce,
       at k=1 it barely helps there at all. The first pilot exposed three faults, all in
       the measurement: difficulty bands **anti-correlated** with satisfied@k (fixed,
@@ -204,7 +204,7 @@ Stretch:
 - [ ] Confirm D21's STT checkpoint on recorded audio
 - [x] Lift the ceiling (done 2026-11-27, and **retroactively**: `eval/precision_report.py`.
       The diagnosis was worse than "too easy" -- `satisfied@5` saturates *and* `success@k`
-      **floors** at 0.000-0.050, so the two metrics bracket the useful range without
+      **floors** at 0.000 to 0.033, so the two metrics bracket the useful range without
       covering it. Best-turn constraint precision@5 sits between them with headroom at both
       ends and is computable from runs already on disk, so no re-run was needed and nothing
       already recorded was invalidated. **V1 - V0 = +0.140 [+0.060, +0.217], 29-10 paired,
