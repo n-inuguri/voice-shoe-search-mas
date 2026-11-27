@@ -12,6 +12,72 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: the agents can choose; they were never asked to. Tool selection is presentation, not capability
+
+- Question: D48 left three candidates for why no agent picks `search_relevance` -- the menu,
+  the prompt, or `qwen3:8b` itself. The third matters most, because if an 8B model cannot
+  make the call then every architecture number in M2 is a result about that model rather
+  than about architecture.
+- Setup: `experiments/tool_choice_probe.py`. 60 real decision points replayed out of
+  `eval/runs/s3-V1-full.json` (only turns with something on screen, so every one was a
+  genuine choice), one model call each, no retrieval and no shopper. `qwen3:8b` via Ollama,
+  temperature 0, V1's live `TOOL_PROMPT`. Four arms, each changing exactly one thing against
+  the shipped configuration: **B** moves `search_relevance` ahead of `search_composed` and
+  changes nothing else; **C** rewrites each menu line to say *when* the tool is for (naming
+  the situation, never the cost -- D42); **D** leaves the menu verbatim and adds one sentence
+  to the prompt saying that a shopper reacting to what is on screen is a reason to refine.
+  Plus 14 hand-written turns where the coarse call has one defensible answer.
+  Criteria fixed in the module docstring before the run. ~300 calls, under ten minutes.
+- Result (numbers):
+
+  | arm | refines | search_relevance | relevance share of refinement | floor |
+  |---|---|---|---|---|
+  | A shipped | 5/60 (8.3%) | 1 | 20.0% | 92.9% |
+  | B order only | 9/60 (15.0%) | 6 | **66.7%** | 85.7% |
+  | C wording only | 34/60 (56.7%) | 18 | 52.9% | 85.7% |
+  | D prompt only | **45/60 (75.0%)** | 9 | 20.0% | 85.7% |
+
+  - **The faithfulness gate passes to two decimal places.** Arm A refines on 8.3% of turns
+    against the session run's 8.4% (36 of 430), and sends 20.0% of those to
+    `search_relevance` against the run's 22.2%. A single-call probe with no state reproduces
+    a 2.5-hour session run's tool distribution, which is what licenses everything below.
+  - **Criterion 4 does not fire: the model is not the problem.** The floor is 85.7-92.9%
+    across every arm. Asked a question with one defensible answer, `qwen3:8b` gets 12 or 13
+    of 14. The two it misses are the same two each time, and both are the *fine* call, not
+    the coarse one -- "something like that but in suede" and "more like that last one" both
+    draw `search_similar`, which is a reasonable reading of an ambiguous sentence.
+  - **Criterion 1 fires, and it is the cheapest finding in the milestone.** Moving one line
+    up the menu, changing no words, takes `search_relevance` from 1 pick to 6 and from 20%
+    of refinement picks to 66.7%. The three refinement lines are near-synonyms -- "take one
+    shown shoe and change it" against "change one shown shoe, using the whole page to judge
+    what fits" -- so with nothing to separate them the model takes the one offered first.
+  - **Wording is larger than ordering.** Saying when each tool is for nearly septuples the
+    refinement rate (8.3% -> 56.7%) without touching the prompt.
+  - **Criterion 3 could not fire as written, and that is a pre-registration failure, not a
+    null result.** It required D above 20% *while A was under 5%*. A came in at 8.3%, so the
+    conjunct is false and the criterion is void -- while the effect it existed to detect is
+    the largest in the table, 8.3% -> 75.0%. The bar was set from the re-validation's 0.9%
+    figure without checking what the full-menu agent actually did. Recording it rather than
+    quietly relaxing it.
+  - **The nudge fixes the coarse call and worsens the fine one.** Arm D refines 45 times and
+    sends 36 of those to `search_rewritten`, the strategy measured at ~485x S1's latency
+    (D41), while `search_relevance` falls back to 20%. Telling the model to refine does not
+    tell it what to refine with, and the default it reaches for is the most expensive one on
+    the menu. D42 forbids cost hints in the menu, so this cannot be fixed by warning it off.
+  - `search_composed` is picked 0-1 times in every arm, yet V3 chose it 281 times in 431
+    session turns. The probe replays V1's prompt only, so that gap is about V3's prompt and
+    is not measured here.
+- What it means / next step: **the agents were never asked to choose; they were handed five
+  near-identical labels and a prompt that does not mention refinement.** The capability is
+  there and the presentation wastes it. This reverses the natural reading of D48 -- "the
+  agents cannot choose" becomes "the menu could not be chosen from" -- and it means M2's
+  architecture results are *not* disqualified as results about `qwen3:8b`.
+  **Important limit: nothing here shows that picking `search_relevance` more often helps.**
+  The probe measures what gets chosen, not whether the choice was right; there is no oracle
+  over which refinement tool a turn deserves. Arms B and C show the distribution is an
+  artefact of presentation, not that a better distribution scores better. That needs a
+  session run, which is D48's own point arriving one level down. Recorded as D49.
+
 ## 2026-11-26: S3 in sessions -- the offline win does not transfer, because nothing picks it
 
 - Question: `search_relevance` (S3) scored the best cons@10 of any strategy offline (D45).

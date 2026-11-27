@@ -175,8 +175,16 @@ Must:
       that into counts per category
 - [ ] V4 as a V0/V1 router (D43), with the routing decision traced and its classifier's errors
       measured separately from the branches' latency
-- [ ] Settle the tool-selection question D48 opens: is it the prompt, the menu's wording, or
-      the model? Cheapest discriminating experiment first, in `experiments/`, before any build
+- [x] Settle the tool-selection question D48 opens (done 2026-11-27:
+      `experiments/tool_choice_probe.py`. **It is the menu and the prompt, not the model.**
+      A stateless 60-turn probe reproduces the session run's tool distribution to 8.3%
+      against 8.4%. The floor is 85.7-92.9%, so `qwen3:8b` can make the call and M2's
+      architecture results stand as results about architecture. Moving one line up the menu,
+      no words changed, takes `search_relevance` from 20.0% to 66.7% of refinement picks;
+      rewording takes the refinement rate 8.3% -> 56.7%; a prompt line takes it to 75.0%.
+      **D49 stays Proposed**: nothing shows the better distribution *scores* better, and the
+      prompt nudge sends 36 of 45 refinements to the ~485x-cost tool (D41). A session run
+      decides it)
 - [ ] **Decision gate: D12, the Azure hosting option.** Ask before creating anything; the
       100 USD cap and the no-always-on rule stand
 - [ ] Lab-notebook entries as results land
