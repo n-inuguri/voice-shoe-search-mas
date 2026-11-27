@@ -75,9 +75,9 @@ Ollama answers one request at a time, so parallel agents on one laptop do not ru
 | V1 | Single agent with tools | One LLM (qwen3:8b) with tool calling | The baseline any multi-agent design must beat | Slow turns; tool-call errors from a small model |
 | V2 | Talker-reasoner | A small fast talker speaks and clarifies; a reasoner runs retrieval and critique in the background | Tests whether it cuts perceived latency without losing accuracy | State sync between the two; two models in memory |
 | V3 | Specialist team | Orchestrator plus intent, preference-tracker, retrieval and critic agents | Tests whether specialist roles add accuracy | More calls means more latency and error amplification |
-| V4 | Hybrid router | A classifier sends simple turns to V0 and complex ones to V2 or V3 | Cost- and latency-aware combination | Router mistakes; added complexity |
+| V4 | Hybrid router | **Amended (D43, D51): a free classifier sends each turn to V0 or V1.** Originally: to V0, or to V2 or V3 | Cost- and latency-aware combination | Router mistakes; added complexity |
 
-V1 to V4 are built on one orchestration framework, LangGraph (D13, proposed), so the comparison between them is not confounded by different frameworks. V0 uses none. The model router, retrieval tools, tracing and evaluation harness are our own code, so every model call is traced and priced the same way in every variant. Framework overhead is measured separately from model latency.
+V1 to V3 are built on one orchestration framework, LangGraph (D13, confirmed 2026-11-19), so the comparison between them is not confounded by different frameworks. V0 uses none, and **V4 uses none either (D51)**: it makes no model call, holds no orchestration state and has no fan-out, so its whole logic is choosing which already-orchestrated architecture runs. The model router, retrieval tools, tracing and evaluation harness are our own code, so every model call is traced and priced the same way in every variant. Framework overhead is measured separately from model latency.
 
 Wiring of all five variants:
 
@@ -138,7 +138,7 @@ These are hypotheses to test, not claims. Negative results are acceptable.
 - **H3:** V2 sharply reduces time to first response versus V1 without lowering success@k.
 - **H4:** V3 helps on hard targets (many near-duplicates) but not on easy ones, and costs more latency.
 - **H5:** A critic reduces the rate of false attribute claims.
-- **H6:** V4 gives the best success per second of latency and per unit of compute.
+- **H6:** V4 gives the best success per second of latency and per unit of compute. **Re-aimed by D43:** the original V4 routed to V2 or V3, whose premise the re-validation refuted -- a router whose expensive branch is not better can only lose. V4 now routes between V0 and V1, the one pair with a measured difference to trade on (+0.283 at k=1, p=0.0015, at ~100x the latency), which is what keeps H6 answerable at all.
 
 ## 8. Resource budget
 

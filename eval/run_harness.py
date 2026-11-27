@@ -46,6 +46,7 @@ from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
 from shoesearch.agents.v2_talker_reasoner import V2TalkerReasoner  # noqa: E402
 from shoesearch.agents.v3_specialist_team import ROLES as V3_ROLES  # noqa: E402
 from shoesearch.agents.v3_specialist_team import V3SpecialistTeam  # noqa: E402
+from shoesearch.agents.v4_router import V4Router  # noqa: E402
 from shoesearch.config import load_config  # noqa: E402
 from shoesearch.demo import fake_handler  # noqa: E402
 from shoesearch.llm.router import FakeLLM, ModelRouter  # noqa: E402
@@ -74,6 +75,16 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
 
     if name == "V0":
         return V0Pipeline(tools, vocabulary, top_k=config.retrieval.top_k)
+    if name == "V4":
+        # The branches are built through this same function, so V4 routes
+        # between exactly the V0 and V1 every other row of the table was
+        # measured on -- not near-copies of them (D51).
+        return V4Router(
+            cheap=build_architecture("V0", tools, vocabulary, config, tracer, backend),
+            capable=build_architecture("V1", tools, vocabulary, config, tracer, backend),
+            vocabulary=vocabulary,
+            tracer=tracer,
+        )
     if name in ("V1", "V1-full"):
         if backend == "ollama":
             from shoesearch.llm.ollama import OllamaBackend
@@ -255,7 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         "V1-full and V2-full carry all four tools, which is what tool parity against "
         "V3 requires (D42); V3-full is the five-role team. A V3 ablation is named for "
         "the role it switches off, relative to the full set: V3-no-critic, "
-        "V3-no-preference, V3-no-talker, V3-no-intent, V3-no-retrieval",
+        "V3-no-preference, V3-no-talker, V3-no-intent, V3-no-retrieval. V4 is the "
+        "V0/V1 router (D43, D51); its split depends on how the shopper talks, so give "
+        "it --shopper llm or it routes everything to V0",
     )
     parser.add_argument("--model", default="fashion")
     parser.add_argument(
