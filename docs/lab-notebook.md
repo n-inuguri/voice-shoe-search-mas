@@ -12,9 +12,9 @@ Entry template:
 - What it means / next step:
 ```
 
-## 2026-11-27: the ceiling lifts retroactively — the two metrics on the record bracket the useful range
+## 2026-11-27: the ceiling lifts retroactively: the two metrics on the record bracket the useful range
 
-- Question: four decisions now carry the same caveat — D40, D43, D48 and D49 all say a result
+- Question: four decisions now carry the same caveat. D40, D43, D48 and D49 all say a result
   is *not measurable here* because `satisfied@5` is pinned at 1.000 on the easy and medium
   bands. Listed as an M3 stretch item: lift the ceiling with a held-out split, a k=1-weighted
   metric, or a near-duplicate catalogue subset. All three mean re-running everything.
@@ -25,13 +25,13 @@ Entry template:
 - Result (numbers):
   - **The diagnosis first, and it is worse than "the task is too easy".** `satisfied@5`
     saturates: 0.833 to 0.967, easy and medium at 1.000, four sessions of headroom in a
-    60-session run. `success@k` — the exact target in the top k — **floors**: 0.000 at k=1
+    60-session run. `success@k`, the exact target in the top k, **floors**: 0.000 at k=1
     for every architecture, and 0.017 to 0.050 at k=5. ~125 shoes satisfy any four-attribute
     description (M1), so the exact target is essentially never found. **The two metrics on
     the record bracket the useful range without covering it.** One cannot go up, the other
     cannot come off the floor.
-  - Best-turn constraint precision@5 — what *fraction* of the page satisfies every target
-    constraint, best turn of the session — sits between them with room at both ends:
+  - Best-turn constraint precision@5, meaning what *fraction* of the page satisfies every target
+    constraint, best turn of the session, sits between them with room at both ends:
 
     | | mean [95% CI] | median | at 1.000 | at 0.000 |
     |---|---|---|---|---|
@@ -47,27 +47,27 @@ Entry template:
     **29-10** here; V1 against V3 was 3-1 and is 20-17. Roughly five times the usable
     comparisons from the same sessions.
 - What it means / next step: **the ceiling lifts without re-running anything.** The metric
-  is computable from every run already on disk, so the resolution is retroactive — which is
+  is computable from every run already on disk, so the resolution is retroactive, which is
   worth more than the stretch item asked for, since a harder split would have invalidated
   every number already recorded rather than sharpening it.
   **And it changed no verdict, which is the point.** D43 said no variant beats V1 and that
   still holds on a metric that *could* have shown otherwise: V2's −0.020 interval touches
   zero and rests on 5 differing sessions out of 60, V3 is 20-17. The "not measurable here"
-  caveat is now partly discharged rather than repeated — the honest statement becomes *not
+  caveat is now partly discharged rather than repeated: the honest statement becomes *not
   different on a metric with headroom*, which is a result rather than an apology.
   V1 over V0 strengthens from 8-0 to 29-10 and stays the project's one clean separation.
   Recorded as D52. Remaining ceiling work, now optional rather than blocking: a near-duplicate
   catalogue subset would make `success@k` informative, which no metric change can.
 
-## 2026-11-27: MAST labelling — the largest failure mode belongs to the baseline, and H5 is unanswerable as posed
+## 2026-11-27: MAST labelling: the largest failure mode belongs to the baseline, and H5 is unanswerable as posed
 
 - Question: the architecture doc has said since M1 that failed sessions get labelled with a
   taxonomy adapted from MAST (Multi-Agent System Failure Taxonomy, Cemri et al.,
-  arXiv:2503.13657 — 14 modes in 3 categories, kappa 0.88). Nothing had done it. Also open
+  arXiv:2503.13657, 14 modes in 3 categories, kappa 0.88). Nothing had done it. Also open
   since M1: **H5**, the false-attribute-claim rate, a metric the architecture doc lists and
   nothing has ever measured.
 - Setup: `eval/failure_labels.py`, deterministic rule detectors over recorded runs plus the
-  attribute store — no model calls, so it is free, reproducible and unit-testable. 240
+  attribute store, with no model calls, so it is free, reproducible and unit-testable. 240
   sessions, 1,732 turns: V0 and V1 from `pilot-dev-negation-fixed.json` (the shipped
   two-tool configuration) and V2, V3 from `reval-v2/v3.json` (four-tool parity, D42).
   22 tests in `tests/test_failure_labels.py`.
@@ -87,21 +87,21 @@ Entry template:
 
   - **The single largest label in the project belongs to the conventional pipeline, not to
     any agent: V0 shows a byte-identical page on 55.5% of its turns**, against 7.1% for V1
-    and 3.3% for V3. The demo script has been showing this as an anecdote — say "something
-    a bit dressier" and the same ten shoes come back — since M2. It is not an anecdote. It
+    and 3.3% for V3. The demo script has been showing this as an anecdote (say "something
+    a bit dressier" and the same ten shoes come back) since M2. It is not an anecdote. It
     is more than half of every V0 conversation.
   - **H5 is measured for the first time: V0 4.6%, V1 1.9%.** Dominated by one claim,
     "full-grain leather", which the catalogue distinguishes from plain Leather and the
     models do not.
   - **H5's hypothesis cannot be tested as posed.** It reads "a critic reduces the rate of
     false attribute claims", and the only variant with a critic is V3. But V2 and V3 speak
-    exactly once per turn and that once is *before* retrieval — the talker is handed no
+    exactly once per turn and that once is *before* retrieval: the talker is handed no
     results on purpose, precisely so it cannot invent any. **Neither ever tells the shopper
     what was found.** There is no claim about the page for a critic to catch, so the metric
     does not apply to the two variants the hypothesis is about.
   - That also reframes **D43(b)**. V2's case was a 335 ms head start to first speech. The
     head start is real, but what arrives in it is a restatement of the request, not a
-    description of results — V2 restates on 16.4% of turns, V3 on 14.3%, V0 and V1 on 0.0%
+    description of results. V2 restates on 16.4% of turns, V3 on 14.3%, V0 and V1 on 0.0%
     and 1.9%. It is not a faster description; it is a different and emptier sentence.
   - **Five of the fourteen modes are not detectable here, and are printed as such.** Three
     need inter-agent messages the run files do not record; FM-3.2 is a property of the
@@ -111,14 +111,14 @@ Entry template:
     agent's input" against a keyword pipeline would read as a clean bill of health for
     something that cannot happen.
 - What it means / next step: **three drafts of these detectors were wrong before any number
-  was reported, and all three failed the same way — they labelled prompted behaviour as
+  was reported, and all three failed the same way: they labelled prompted behaviour as
   failure.** A first-person opening scored FM-1.2 at 99.8% until I read the talker prompt,
   which *tells* it to say what it is about to look for. Exact value matching scored H5 at
   43.5% until I read the flagged lines and found "athletic shoes" called false against a
   page of *Sneakers and Athletic Shoes*. Near-verbatim restatement scored FM-1.2 at 16.4%
   until the V2 docstring turned out to specify restatement. Each was caught by reading raw
-  output rather than the aggregate, which is the eleven faults' lesson arriving on schedule
-  — and the detectors now carry tests whose job is to assert that something is **not** a
+  output rather than the aggregate, which is the eleven faults' lesson arriving on schedule,
+  and the detectors now carry tests whose job is to assert that something is **not** a
   failure. Recorded as D50. A separate near-miss: `satisfies()` accepted a bare string and
   iterated it as letters, so every label read as total failure with no error anywhere; the
   shipped caller wraps correctly so nothing in the product was affected, and the function
@@ -377,7 +377,7 @@ Entry template:
 - What it means / next step: the harness and the API construct architectures through two
   different functions. That is the actual defect; the missing rewriter was a symptom.
 
-## 2026-11-26: re-validation with S2 available — predictions, written before the run
+## 2026-11-26: re-validation with S2 available: predictions, written before the run
 - Question (D40): with S2 on the menu, does any multi-agent variant beat the single agent?
   The answer decides whether V4 routes to V2/V3 or becomes a V0/V1 router.
 - Setup: V1, V2, V3 on the dev split, 20 targets x 3 seeds = 60 sessions each, LLM shopper,
@@ -464,7 +464,7 @@ Entry template:
   D43. No variant earns a router. The two things worth carrying forward are behavioural, not
   statistical: V3's composition disposition (good at k=5, bad at k=1) and V2's latency.
 
-## 2026-11-26: S2 beats S1 by a little and costs ~485x — and the prompt fix that should have helped did not
+## 2026-11-26: S2 beats S1 by a little and costs ~485x, and the prompt fix that should have helped did not
 - Question: does the LLM rewrite (S2) beat embedding composition (S1)? H2. `alpha_sweep`
   brackets S1 with two degenerate cases that both fail for opposite reasons; neither is a
   serious competitor. S2 is the strong text baseline that sweep deliberately left out.
@@ -526,7 +526,7 @@ Entry template:
   which is the re-validation D40 sequences next. The negation finding is the more valuable
   result and belongs in the report regardless of how that run comes out.
 
-## 2026-11-26: D38 applied — V3 ships with four roles
+## 2026-11-26: D38 applied: V3 ships with four roles
 - Change: the intent agent is defaulted off. `V3` is now talker, preference, retrieval and
   critic; `V3-full` reproduces the five-role team. Commit follows this entry; 357 tests pass.
 - Why defaulted off rather than deleted: every number on the record -- the pilot, the D37 fix
@@ -580,7 +580,7 @@ Entry template:
   configuration is still `no-intent` at 36.4 calls; this run's 29.2 is what that configuration
   would cost if responsiveness were worth nothing, and it is not.
 
-## 2026-11-25/26: V3 ablation — the critic does the work, the intent agent is dead weight,
+## 2026-11-25/26: V3 ablation: the critic does the work, the intent agent is dead weight,
 and my pre-registered prediction about composition was wrong
 - **This entry was committed while the run was still going**, deliberately. The V3 result
   below held up under a fix that moved it because D37 fixed the reading in advance; the same
@@ -598,7 +598,7 @@ and my pre-registered prediction about composition was wrong
   keeps its graph node, so the topology is held constant and the lesion isolates the call.
 - **Predictions, in the order they run:**
   - **`no-talker` is a known-answer control, and it runs first on purpose.** V2 settled that a
-    talker cannot change retrieval — 0 wins, 0 losses on 60 paired sessions, by construction
+    talker cannot change retrieval, at 0 wins and 0 losses on 60 paired sessions, by construction
     (D35). So this lesion **must** score identically to full V3 at every k. If it does not,
     the ablation apparatus is broken and every later lesion is suspect. That is ~80 minutes of
     insurance on ~7 hours of work, and this project's record says buy it.
@@ -606,7 +606,7 @@ and my pre-registered prediction about composition was wrong
     choice with a fresh text search every turn, which is exactly V1's strategy, with the other
     four specialists intact. D37 found that composing from a *retrieved* base inherits whatever
     the base got wrong, and that 85% of V3's turns compose. **So I expect this lesion to tie or
-    beat full V3**, and if it beats it, S1-in-situ is a liability rather than the mechanism —
+    beat full V3**, and if it beats it, S1-in-situ is a liability rather than the mechanism,
     which would be the single most consequential finding of M2, because the project has called
     refinement "the mechanism rather than a feature" since M1.
   - **`no-critic` removes the most spend** (the critic plus its retries) and the only cycle.
@@ -616,8 +616,8 @@ and my pre-registered prediction about composition was wrong
   - **`no-preference` needs the most careful reading and I expect to under-read it.** Neither
     the retrieval nor the critic prompt carries conversation history, so this lesion removes
     the team's **only** cross-turn memory, not just a model call. A loss here says *the summary*
-    matters, not that summarising needs a model. The comparison that separates those two —
-    pasting raw history into both prompts — is a follow-up, not this run, and I am recording
+    matters, not that summarising needs a model. The comparison that separates those two,
+    pasting raw history into both prompts, is a follow-up, not this run, and I am recording
     that limitation now rather than discovering it in the writeup.
   - **`no-intent` should be close to free.** Its heuristic replacement is the fallback the model
     path already uses on an unreadable reply: refine whatever is shown, referring to the top
@@ -628,7 +628,7 @@ and my pre-registered prediction about composition was wrong
   one. And a lesion that costs nothing is still not a reason to keep V3: full V3 already ties
   V1 at triple the cost, so the ablation can only tell us **which** calls to delete, not
   whether the team was worth building.
-- **Result so far — the control passed, and it is a finding in its own right.**
+- **Result so far: the control passed, and it is a finding in its own right.**
   `no-talker` is **identical to full V3 on every number**: satisfied@1 0.683, satisfied@5
   0.967, paired **0 wins, 0 losses, 60 ties at both k**, the same easy/medium/hard split
   (1.000/0.667, 1.000/0.944, 0.905/0.476), and the same retrieval mix **turn for turn** --
@@ -655,7 +655,7 @@ and my pre-registered prediction about composition was wrong
 
   | | satisfied@1 | satisfied@5 | vs full V3 @5 | calls | tokens |
   | --- | --- | --- | --- | --- | --- |
-  | V1 (single agent) | 0.733 | 0.967 | — | 14.0 | 3,695 |
+  | V1 (single agent) | 0.733 | 0.967 | n/a | 14.0 | 3,695 |
   | **full V3** | 0.683 | 0.967 | reference | 43.7 | 14,534 |
   | `no-talker` | 0.683 | 0.967 | 0-0 | 36.5 | 13,005 |
   | `no-intent` | **0.733** | 0.967 | 0-0 | 36.4 | 11,943 |
@@ -664,8 +664,8 @@ and my pre-registered prediction about composition was wrong
   | `no-critic` | 0.633 | **0.867** | **0-6, p=0.031** | 28.1 | 8,139 |
 
 - **The answer to "which role does the work" is: the critic, and only the critic.**
-  `no-critic` is the one lesion with a significant paired result — 0 wins to 6 at k=5
-  (p=0.031) — the largest point estimate (-0.100), and the only one that also loses to V1
+  `no-critic` is the one lesion with a significant paired result, 0 wins to 6 at k=5
+  (p=0.031), the largest point estimate (-0.100), and the only one that also loses to V1
   significantly (0-6, p=0.031). Its loss concentrates where it should: 0-4 on the hard band,
   0-2 on easy, **0-0 on medium**. The role I flagged in the module docstring as "the
   error-amplification risk, in one place" is the one role that pays for itself.
@@ -675,7 +675,7 @@ and my pre-registered prediction about composition was wrong
   0.905 on the hard band. Not significant (p=0.69), so the honest statement is **no evidence
   that composition-in-situ is a liability, and the point estimate runs the other way.** Which
   means the hard-band deficit in the first V3 run was the retry-base bug (D37) and *not*
-  composition inheriting its base's errors — the fix, not the strategy, was the whole story.
+  composition inheriting its base's errors. The fix, not the strategy, was the whole story.
   I had the right finding and the wrong mechanism, and only the ablation could separate them.
 - **Two of the five roles are free, and together they are a third of the spend.** `no-talker`
   is identical turn for turn (above). `no-intent` is identical at k=5 (0-0) and **nominally
@@ -683,7 +683,7 @@ and my pre-registered prediction about composition was wrong
   variant measured including V1 (0.524). That is **14.6 model calls per session, 33% of V3's
   total, buying nothing measurable in accuracy.** The talker at least buys responsiveness
   (~335 ms to first speech, D35). The intent agent buys nothing at all: its heuristic
-  replacement — "if something is shown they are refining, and they mean the one at the top" —
+  replacement ("if something is shown they are refining, and they mean the one at the top")
   is as good or better.
 - **The best configuration measured equals the single agent exactly, at 2.6x the calls.**
   `no-intent` is 0.733 / 0.967, which is V1's 0.733 / 0.967 to three decimals; paired against
@@ -691,13 +691,13 @@ and my pre-registered prediction about composition was wrong
   (Dropping the talker as well should land near 29 calls at the same accuracy, but that
   combination was **not run** and I am not going to report an arithmetic guess as a result.)
 - **One more thing worth stating, because it is the anti-pattern in its clearest form.**
-  `no-retrieval` uses V1's exact retrieval strategy — 461 turns, **100% `search_text`, zero
-  composition** — wrapped in intent, preference and critic. It scores **below V1**: 0.933 /
+  `no-retrieval` uses V1's exact retrieval strategy over 461 turns, **100% `search_text`, zero
+  composition**, wrapped in intent, preference and critic. It scores **below V1**: 0.933 /
   0.600 against 0.967 / 0.733, and 3-11 against V1 at k=1 (p=0.057). Same retrieval, three
   extra specialists, worse results. That is the cleanest statement of the cost of
   decomposition this project has produced.
 - **The multiplicity caveat, which matters here.** Five lesions x two values of k is ten
-  paired tests, and one result at p=0.031 is about what ten tests throw up by chance — the
+  paired tests, and one result at p=0.031 is about what ten tests throw up by chance. The
   expected count below 0.05 under the null is 0.5. Under Bonferroni nothing in this table
   survives. The critic survives on three converging grounds rather than its p-value alone:
   the largest effect, the only lesion that also beats V1's comparison significantly, and a
@@ -712,7 +712,7 @@ and my pre-registered prediction about composition was wrong
   the work, one bought latency, one was dead weight, and two could not be told apart from
   noise** -- and the cheapest configuration that matched a single agent still cost 2.6x.
 
-## 2026-11-25: the retry-base fix lands — V3 catches up to the single agent and still does not beat it
+## 2026-11-25: the retry-base fix lands: V3 catches up to the single agent and still does not beat it
 - Question: D37 predicted that stopping the retrieval agent composing from the shoe the critic
   just rejected would move the hard band. Does it, and does it change the verdict on H4?
 - Setup: identical to the run below except for commit cb6f08d, which adds `_base_item()` (skip
@@ -733,11 +733,11 @@ and my pre-registered prediction about composition was wrong
 
   95% percentile-bootstrap CIs (2000 resamples, seed 17): V3 fixed satisfied@1
   [0.567, 0.800], satisfied@5 [0.917, 1.000].
-  - **Paired against the broken V3: k=5 — fixed wins 3, broken wins 0, tied 57** (sign test
+  - **Paired against the broken V3: k=5, fixed wins 3, broken wins 0, tied 57** (sign test
     p=0.25). Those three are exactly the three hard-band sessions the earlier run lost.
   - **satisfied@5 by band: hard goes 0.762 -> 0.905**, which is V1's number to three decimals.
     Easy and medium were already 1.000 for V1, V2 and V3 alike.
-  - **Paired against V1: k=5 — 0 wins, 0 losses, tied on all 60.** k=1 — V3 wins 5, V1 wins 8
+  - **Paired against V1: k=5, 0 wins, 0 losses, tied on all 60.** At k=1, V3 wins 5, V1 wins 8
     (p=0.58). The k=1 gap is no longer distinguishable from noise, and it is no longer a
     deficit anyone should read as a result either way.
   - Paired against V0: k=5 8-0 (p=0.0078), k=1 18-5 (p=0.011). V3 clears the keyword baseline
@@ -752,8 +752,8 @@ and my pre-registered prediction about composition was wrong
 - What it means: **the first V3 was broken, and a fixed V3 ties the single agent at 3.1x the
   calls and 3.9x the tokens.** D37 wrote the reading in advance for precisely this outcome, so
   it holds without reinterpretation: the fix is a correctness fix on the D31 precedent, not
-  tuning to win, and catching up is not earning your place. H4 — that a specialist team helps
-  most where satisfying shoes are scarce — stays **refuted on the dev split**: V3 does not beat
+  tuning to win, and catching up is not earning your place. H4, that a specialist team helps
+  most where satisfying shoes are scarce, stays **refuted on the dev split**: V3 does not beat
   V1 on any band at k=5, and the one place it is nominally ahead (hard, k=1) is a single
   session.
   - The error-propagation finding below survives intact and is in fact sharpened. 85% of turns
@@ -764,13 +764,13 @@ and my pre-registered prediction about composition was wrong
     fixed one is what the architecture does when it works; reporting only the second would hide
     that a five-role team has five places for a defect like this to live, and that it took a
     pilot plus a span attribute that did not exist to find one of them.
-- Next step: the **ablation** — which of the five roles does the work. D36 and D37 both point at
+- Next step: the **ablation**: which of the five roles does the work. D36 and D37 both point at
   it, and it is now the only question left that could change what V3 means. A V3 latency run
   with the scripted shopper is also still owed; this run cannot report latency, because the
   machine thermally throttled and slept during the run below and these two runs must stay
   comparable.
 
-## 2026-11-25: V3 is worse than the single agent, at 3.2x the calls — and worse where it was supposed to help
+## 2026-11-25: V3 is worse than the single agent, at 3.2x the calls, and worse where it was supposed to help
 - Question: does a specialist team beat a single agent? It is the first variant whose agents
   reach the retrieval decision, and the first that can use S1 composition at all.
 - Setup: V3 (intent, preference, retrieval, critic, talker), `--agent-backend ollama`, LLM
@@ -786,9 +786,9 @@ and my pre-registered prediction about composition was wrong
   | model calls / session | 0 | 14.0 | 14.0 | **45.2** |
   | tokens / session | 0 | 3,695 | 3,611 | **14,698** |
 
-  - Paired V3 vs V1: **k=5 — V3 wins 0, V1 wins 3, tied 57. k=1 — V3 wins 3, V1 wins 9.**
+  - Paired V3 vs V1: **k=5: V3 wins 0, V1 wins 3, tied 57. k=1: V3 wins 3, V1 wins 9.**
   - **satisfied@5 by band:** easy and medium are 1.000 for V1, V2 and V3 alike. Hard is
-    **V1 0.905, V3 0.762 — and V0 is 0.762.** On hard targets the five-agent team scores
+    **V1 0.905, V3 0.762, and V0 is 0.762.** On hard targets the five-agent team scores
     exactly what the keyword pipeline scores.
   - **All three losses are hard targets, and all three have the identical shape:** one
     `search_text` on turn 1, then `search_composed` on every turn after it.
@@ -843,11 +843,11 @@ and my pre-registered prediction about composition was wrong
   | tokens / session | 0 | 3,695 | 3,611 |
   | abandoned | 20% | 25% | 25% |
 
-  - **Paired, V2 vs V1: 0 wins, 0 losses, 60 ties — at k=1 and at k=5.** Not approximately
+  - **Paired, V2 vs V1: 0 wins, 0 losses, 60 ties, at k=1 and at k=5.** Not approximately
     equal. Equal.
   - **The result sequences are identical in 60 of 60 sessions, and so are the shopper's
     utterances.** V2 really ran its talker (421 `v2_talk` calls) and really spoke different
-    words — V1 describes results it has seen, V2 restates the request before searching — but
+    words (V1 describes results it has seen, V2 restates the request before searching), but
     the *retrieval* decisions its reasoner made were V1's, every turn, every session. The
     shopper therefore saw the same shoes and said the same things, and the sessions are the
     same session twice.
@@ -857,13 +857,13 @@ and my pre-registered prediction about composition was wrong
     came from a 16-turn smoke run.
   - **And the fan-out is not the reason. Concurrency measured 1.75x** (25,386 ms of model
     work in 14,309 ms elapsed), so the two halves genuinely overlapped. The talker simply
-    takes ~1,700 ms in-graph against **211 ms standalone** — about an eighth of its own
-    speed — because two models sharing one GPU each get a slice of it.
+    takes ~1,700 ms in-graph against **211 ms standalone**, about an eighth of its own
+    speed, because two models sharing one GPU each get a slice of it.
 - What it means: **two findings, and the second is the one worth publishing.**
   1. **A talker-reasoner split cannot change accuracy, by construction.** The talker never
      touches retrieval, so V2 is V1 plus a second voice. This is Google's capability-ceiling
      prediction in its sharpest possible form: not "adding agents buys little" but, on this
-     task, *exactly nothing* — 60 ties out of 60. Blog 1 predicted this before V2 was
+     task, *exactly nothing*: 60 ties out of 60. Blog 1 predicted this before V2 was
      measured; it is now measured.
   2. **A fan-out can be genuinely concurrent and still deliver no earlier word, because
      concurrency is not parallelism when one GPU is shared.** 1.75x overlap and a 1 ms gap
@@ -875,38 +875,38 @@ and my pre-registered prediction about composition was wrong
      the kind of thing the multi-agent literature quotes without stating its substrate.
 - Caveats: the 7.8 GB shopper is resident throughout, which D32 showed collapses this gap;
   this run cannot separate GPU contention from apparatus memory pressure. **Next: the same
-  60 sessions with the scripted shopper**, which loads no model at all — if the gap stays
+  60 sessions with the scripted shopper**, which loads no model at all. If the gap stays
   near zero the cause is contention between the two halves, and if it opens up the apparatus
   was the problem. That is the measurement that decides whether V2 is worth keeping as
   specified, and it is cheap.
 - **Ran the control the same day, and finding (2) above does not survive it. See the next
   entry. Finding (1), the 60-of-60 accuracy tie, is unaffected and stands.**
 
-## 2026-11-24: the control, and the eighth measurement fault — it was the apparatus again
+## 2026-11-24: the control, and the eighth measurement fault: it was the apparatus again
 - Question: is V2's 1 ms speak-before-show gap caused by its two halves contending for one
   GPU, or by the 7.8 GB simulated shopper resident beside them?
-- Setup: the same 60 sessions, same targets, same seeds, `--shopper scripted` — which loads
+- Setup: the same 60 sessions, same targets, same seeds, `--shopper scripted`, which loads
   no model at all. Everything else unchanged. `eval/runs/pilot-dev-v2-scripted.json`,
   commit 7906415.
 - Result: **the apparatus, decisively.**
 
   | | gap median | mean | IQR | turns under 20 ms | concurrency |
   | --- | --- | --- | --- | --- | --- |
-  | LLM shopper resident (7.8 GB) | **0.8 ms** | 22.3 ms | 0.6–1.5 | 368/421 (87%) | 1.75x |
-  | scripted shopper, no model | **334.9 ms** | 356.2 ms | 283–378 | **0/177 (0%)** | 1.71x |
+  | LLM shopper resident (7.8 GB) | **0.8 ms** | 22.3 ms | 0.6 to 1.5 | 368/421 (87%) | 1.75x |
+  | scripted shopper, no model | **334.9 ms** | 356.2 ms | 283 to 378 | **0/177 (0%)** | 1.71x |
 
   Concurrency is the same to within noise, so the fan-out behaved identically in both runs.
   The only difference was 7.8 GB of measuring equipment sitting in memory beside a 5.2 GB
   reasoner and a 1.4 GB talker on a 24 GB machine.
 - What it means: **V2's premise holds. It speaks about a third of a second before it shows,
-  on every single turn** — not a median trend with a tail of failures, but 177 of 177.
+  on every single turn**, not a median trend with a tail of failures, but 177 of 177.
   - **The reading I recorded an hour earlier is withdrawn.** I wrote that the fan-out was
     genuinely concurrent yet delivered no earlier word, called it "a hardware result wearing
     an architecture result's clothes", and committed it. It was neither: it was the harness.
     A deployed system contains no simulated shopper, so **335 ms is the honest number and
     1 ms was an artefact of measuring.**
-  - The uncomfortable part is that **D32 had already found and named this exact effect** —
-    "the apparatus being resident collapses V2's hearing-before-seeing gap" — and it still
+  - The uncomfortable part is that **D32 had already found and named this exact effect**,
+    "the apparatus being resident collapses V2's hearing-before-seeing gap", and it still
     caught me, because this time it arrived as a confident architecture conclusion with a
     measured concurrency ratio attached. A number beside a claim makes the claim feel
     checked. The control was listed as the next step and should have run *before* the
@@ -928,7 +928,7 @@ and my pre-registered prediction about composition was wrong
 - Result: better on every cheap metric and fatally worse on the one that needs transcripts.
   - 0 unparseable replies (0.0% fell back to the script), 0/4 sessions ended on a false
     accept, ~1.0 s per reaction against the vision model's ~3 s, 9,095 tokens over 25 turns.
-  - **Zero invented products.** Every utterance is grounded in attributes — the failure that
+  - **Zero invented products.** Every utterance is grounded in attributes. The failure that
     disqualified `llama3.2:3b` (D32) is entirely absent.
   - **40% of turns (10/25, 2/4 sessions) asked for a closure the hidden target does not
     have, against 2.1% (9/434) for `llama3.2-vision:11b`.** A 19x difference. All four
@@ -940,7 +940,7 @@ and my pre-registered prediction about composition was wrong
   one that hallucinates a brand, because it fails silently.** An invented product shows up
   immediately as an abandoned session and a zero; invented *constraints* leave every obvious
   metric looking healthy while satisfied@k quietly measures the system against a moving
-  goal — marking V0 wrong for returning the shoe it was asked for. This is the fifth
+  goal, marking V0 wrong for returning the shoe it was asked for. This is the fifth
   measurement fault of M2 and the first that would have survived the dashboard. Rejected
   (D34), incumbent stays. Worth one attempt before paying 7.8 GB forever: the prompt hands
   the shopper a list of attributes and never says *do not ask for anything outside it*.
@@ -955,13 +955,13 @@ and my pre-registered prediction about composition was wrong
 
   | model | p50 | invented | multi-sentence | licence |
   | --- | --- | --- | --- | --- |
-  | `qwen2.5:3b` | **330 ms** | 0 | 1 | Qwen Research — the problem |
+  | `qwen2.5:3b` | **330 ms** | 0 | 1 | Qwen Research, the problem |
   | `mistral:7b` | 689 ms | 0 | 2 | Apache-2.0 |
   | `qwen3:4b` | **71,285 ms** | 0 | 0 | Apache-2.0 |
 
   Then `qwen3:1.7b` was pulled (1.4 GB, approved) and the bars had to be fixed before it
   could be read. It cleared both *enforced* bars at 306 ms while duplicating **every one of
-  six replies** — "I'm looking for leather heels for women. You asked for leather heels for
+  six replies**: "I'm looking for leather heels for women. You asked for leather heels for
   women." Three bars were declared in the docstring and only two were applied in the
   verdict. The duplication was also invited: the prompt said *"Repeat back what they asked
   for in your own words"* directly beneath its own *"one sentence"* rule. Removing that line
@@ -976,7 +976,7 @@ and my pre-registered prediction about composition was wrong
   - Ollama's `qwen3:4b` tag now serves **Qwen3-4B-Thinking-2507**, whose chat template has
     **no `/no_think` branch**: it ends every prompt with a literal `<think>`, so the
     request's `think: false` has nothing to switch off. `qwen3:8b`, the April hybrid the
-    reasoner uses, does honour the flag — so "qwen3" alone says nothing about whether a tag
+    reasoner uses, does honour the flag, so "qwen3" alone says nothing about whether a tag
     thinks, and `ollama show --template | grep -i think` is the check.
   - **The first run of this experiment scored `qwen3:4b` at 2 invented specifics and 6
     multi-sentence replies. Both were my measurement.** The template opened the reasoning
@@ -984,7 +984,7 @@ and my pre-registered prediction about composition was wrong
     matched neither a `<think>...</think>` pair nor a leading `<think>`. The monologue was
     scored as the reply. Fixed and tested (`tests/test_llm.py`); with the fix the model is
     the best-mannered of the three on content.
-- What it means: **D33 landed, and the licence-clean model is also the better one** — 211 ms
+- What it means: **D33 landed, and the licence-clean model is also the better one**, at 211 ms
   against the incumbent's 292 ms, and no reply over one sentence against one in six. The
   last divergence from hard constraint 1 is closed at no cost in quality, which is the
   outcome the decision assumed without evidence and now has some.
@@ -993,8 +993,8 @@ and my pre-registered prediction about composition was wrong
     said everything twice passed. Both were found by reading the printed replies, not the
     verdict line. Sixth and seventh measurement faults of M2.
   - **The invention detector is a regex, not a judge**, and it shows: the *incumbent* said
-    "I see something with a buckle closure here!" — a claim to have seen results that do not
-    exist yet, which is precisely what criterion 2 exists to catch — and scored zero,
+    "I see something with a buckle closure here!", a claim to have seen results that do not
+    exist yet, which is precisely what criterion 2 exists to catch, and scored zero,
     because the pattern looks for brands, materials and counts. Reported as a known limit
     rather than patched into looking thorough. `qwen3:1.7b` has a milder version: it renders
     "in suede" as "something soft and comfortable", dropping the stated attribute for a
@@ -1002,8 +1002,8 @@ and my pre-registered prediction about composition was wrong
     talker's words that get spoken aloud.
   - **The swap moves V2's premise, and the premise is still not safe.** Smoke-run through
     the harness on real models (V2, `--agent-backend ollama`, LLM shopper, 2 sessions,
-    16 turns): under the apparatus pressure D32 measured — the 7.8 GB shopper resident
-    beside the system — the hearing-before-seeing gap goes from **0.8 ms to a median
+    16 turns): under the apparatus pressure D32 measured, with the 7.8 GB shopper resident
+    beside the system, the hearing-before-seeing gap goes from **0.8 ms to a median
     149 ms**. But **7 of 16 turns still speak and show together**, and the talker takes
     **1,700 ms in-graph against 211 ms alone**: ~220 tokens in 1.7 s is about 8 tokens/s
     from a 1.7B model, a tenth of its standalone rate. Three models resident
@@ -1015,7 +1015,7 @@ and my pre-registered prediction about composition was wrong
   - Operational note worth more than it looks: **"qwen3" does not tell you whether a tag
     reasons.** `qwen3:4b` is a Thinking-2507 checkpoint; `qwen3:1.7b` and `qwen3:8b` are
     April hybrids that honour `think: false`. The check is
-    `ollama show <tag> --template | grep -i think` — a `/no_think` branch means the flag
+    `ollama show <tag> --template | grep -i think`. A `/no_think` branch means the flag
     works, and its absence means the reasoning is the model.
 
 ## 2026-11-23: a smaller shopper, and two licences that were never checked
@@ -1046,7 +1046,7 @@ and my pre-registered prediction about composition was wrong
     License**, source-available with an acceptable-use policy and distribution duties that
     do not attach to us because we redistribute nothing.
   - **And one is a real problem: `qwen2.5:3b`, V2's talker, is under the Qwen Research
-    License — not open source, research and evaluation only.** Qwen's own blog names 3B and
+    License, not open source, research and evaluation only.** Qwen's own blog names 3B and
     72B as the two exceptions to Qwen2.5's Apache-2.0. Nothing is breached today, since this
     is research, but hard constraint 1 says open-source by default and the repo is public.
     It costs nothing to fix: every Qwen3 size is Apache-2.0 and the reasoner is already
@@ -1172,8 +1172,8 @@ and my pre-registered prediction about composition was wrong
 
 ## 2026-11-23: pilot re-run on a baseline that understands negation
 - Question: how much of V1's measured advantage was V0 being broken?
-- Setup: identical to the 2026-11-20 re-run — 120 sessions, 20 dev targets, 3 seeds, LLM
-  shopper, V1 on `qwen3:8b` — with D31 the only change. 855 turns. Commit `451b8d9`.
+- Setup: identical to the 2026-11-20 re-run: 120 sessions, 20 dev targets, 3 seeds, LLM
+  shopper, V1 on `qwen3:8b`, with D31 the only change. 855 turns. Commit `451b8d9`.
   `eval/runs/pilot-dev-negation-fixed.json`.
 - Result:
   - **V0 improved and the gap narrowed, in the predicted direction and by a predicted
@@ -1227,7 +1227,7 @@ and my pre-registered prediction about composition was wrong
   baseline bug whose fix moved V0 by 5.8x, and the reason to care is the same: a crippled
   baseline flatters every architecture measured against it.
 
-## 2026-11-20: pilot re-run on the re-banded split — H4's shape depends on k
+## 2026-11-20: pilot re-run on the re-banded split: H4's shape depends on k
 - Question: with difficulty measured in the metric's own terms (D29), does V1's
   advantage hold, and does it widen on hard targets as H4 predicts?
 - Setup: as the first pilot, but on the corrected 20-target dev split and the re-banded
@@ -1235,7 +1235,7 @@ and my pre-registered prediction about composition was wrong
   `eval/runs/pilot-dev-rebanded.json`.
 - Result:
   - **The headline got stronger, and now holds marginally as well as paired.**
-    satisfied@5 V0 **0.800** [0.700, 0.900] against V1 **0.967** [0.917, 1.000] — the
+    satisfied@5 V0 **0.800** [0.700, 0.900] against V1 **0.967** [0.917, 1.000], so the
     intervals no longer touch. Paired over 60 sessions: **V1 wins 10, V0 wins 0**, 50
     ties. V0 did not beat V1 once at k=5 or k=10. satisfied@1 is 22-3. The 18-target
     result survived a dev set that changed membership substantially (42 of 60 targets
@@ -1257,8 +1257,8 @@ and my pre-registered prediction about composition was wrong
     | hard | **+0.048 (3/2)** | **+0.238 (5/0)** |
 
     At k=5 the agent helps most where satisfying shoes are scarce, which is H4's
-    predicted shape. At k=1 it barely helps there at all — 3 wins to 2 over 21 sessions
-    is a coin flip — while it dominates on easy and medium. Reading: on hard targets V1
+    predicted shape. At k=1 it barely helps there at all, since 3 wins to 2 over 21 sessions
+    is a coin flip, while it dominates on easy and medium. Reading: on hard targets V1
     can lift a satisfying shoe into the top five where V0 cannot, but neither can put
     one at rank 1. On easier targets V1 converts "somewhere in the top ten" into "first".
     **Caveat that must travel with this**: V1 reaches 1.000 on easy and medium at both
@@ -1291,13 +1291,13 @@ and my pre-registered prediction about composition was wrong
     easy **1,304** [816, 3181], medium **560** [371, 777], hard **88** [8, 254]. Under
     the old banding those medians were meaningless for this metric.
   - **The two difficulties are near-independent.** Mean neighbour similarity across the
-    new bands is 0.841 / 0.862 / 0.830 — essentially flat. They were never two views of
+    new bands is 0.841 / 0.862 / 0.830, essentially flat. They were never two views of
     one thing, which is why one could not stand in for the other. **42 of 60 targets
     changed band.**
   - **The inversion is gone for V1.** satisfied@5 by band, same sessions: old labels
     easy 0.778, medium 0.833, **hard 1.000** (backwards); new labels easy 0.833,
     medium 1.000, **hard 0.733** (right direction). V0 goes from easy 0.611 / medium
-    0.500 / hard 0.833 to easy 0.556 / medium 0.762 / hard 0.600 — the stark inversion
+    0.500 / hard 0.833 to easy 0.556 / medium 0.762 / hard 0.600. The stark inversion
     is gone, but it is **not monotonic**, and with n=15-21 per band drawn under the old
     split it should not be read as one.
   - **The dev split is 20 targets again**, 7/7/6 across bands.
@@ -1307,7 +1307,7 @@ and my pre-registered prediction about composition was wrong
   (it is paired per target and does not use bands), but the per-band rows need a fresh
   pilot on the new split before they mean anything.
 
-## 2026-11-20: M2 pilot — the first V0-versus-V1 number that means anything
+## 2026-11-20: M2 pilot: the first V0-versus-V1 number that means anything
 - Question: with both halves real, does the single agent beat the conventional pipeline,
   and what does it cost?
 - Setup: `eval/run_harness.py --split dev --seeds 3 --variants V0,V1 --shopper llm
@@ -1317,8 +1317,8 @@ and my pre-registered prediction about composition was wrong
   Commit `29c0999`. Run file `eval/runs/pilot-dev.json`.
 - Result:
   - **V1 beats V0 on retrieval quality, and the paired test is what shows it.** The
-    marginal intervals merely touch — satisfied@5 V0 0.648 [0.519, 0.778] against V1
-    0.870 [0.778, 0.944] — but the sessions are paired on (target, seed) and reading
+    marginal intervals merely touch, at satisfied@5 V0 0.648 [0.519, 0.778] against V1
+    0.870 [0.778, 0.944], but the sessions are paired on (target, seed) and reading
     them that way is both correct and far stronger: **V1 wins 13, V0 wins 1, 40 ties**
     (sign test p ~ 0.002). satisfied@1 17-3, satisfied@10 12-1. Quoting the overlapping
     intervals alone would have understated a real effect.
@@ -1334,7 +1334,7 @@ and my pre-registered prediction about composition was wrong
   - **The difficulty banding is inverted for the metric we actually report.** V0's
     satisfied@10 is **1.000 on "hard" targets and 0.611 on "easy"** ones; V1 is 1.000
     against 0.944. Bands are near-duplicate density, which makes a crowded neighbourhood
-    *harder* to single one shoe out of — but **easier** to satisfy a description from,
+    *harder* to single one shoe out of, but **easier** to satisfy a description from,
     because more shoes match it. The banding was designed for exact-item difficulty and
     is anti-correlated with satisfied@k. H4 ("V3 helps on hard targets but not easy
     ones") rests on this banding and cannot be tested until the bands mean the same
@@ -1353,7 +1353,7 @@ and my pre-registered prediction about composition was wrong
     `split_dev_held_out` computes `dev_count // len(bands)` = `20 // 3` = 6 per band,
     and the remainder is silently dropped. Not fixed in this run; fixing it changes
     which targets are dev, so it should happen before the first held-out run, not after.
-- What it means / next step: H1 has a first answer — the agent is better and slower, by
+- What it means / next step: H1 has a first answer: the agent is better and slower, by
   measured amounts. Three things to settle before the number goes in Blog 1: rebband the
   targets so difficulty means the same thing as the metric; restore the 20-target dev
   split; and find what V1 is actually doing better, since the obvious explanation is
@@ -1365,7 +1365,7 @@ and my pre-registered prediction about composition was wrong
   Found by reading the sessions rather than the aggregates.
 - Result:
   - **"I'm looking for mesh, not leather or satin" returns leather.** V0's reply went
-    from `Mesh Lace up Heel` to `Leather Lace up Heel` — the negated word was extracted
+    from `Mesh Lace up Heel` to `Leather Lace up Heel`. The negated word was extracted
     as a constraint and *overwrote* the one the shopper actually wanted. The next turn,
     "I'm looking for sneakers, not boots", changed nothing at all. `extract_slots` has
     no notion of polarity: it matches vocabulary against a word span (D25) and nothing
@@ -1377,7 +1377,7 @@ and my pre-registered prediction about composition was wrong
   - **Six of eight turns in another session changed nothing.** The shopper asked for a
     higher heel, a block heel, a pointed toe, a strap, a low heel; V0 replied "Here are
     10 options for black Leather Buckle Heel" to every one. That part is the deliberate,
-    already-recorded V0 weakness — no slot matched, so the query stands — but this is
+    already-recorded V0 weakness (no slot matched, so the query stands) but this is
     the first time it has been visible as a transcript rather than as a sentence in a
     design note.
 - What it means / next step: the negation bug is new and is **not** the deliberate
@@ -1397,18 +1397,18 @@ and my pre-registered prediction about composition was wrong
   swap thrash observed.
 - Result:
   - **It produces what the scripted shopper cannot.** "I'm looking for something a bit
-    more formal", "a bit of a block heel", "a heel strap" — phrases naming no catalogue
+    more formal", "a bit of a block heel", "a heel strap", phrases naming no catalogue
     field at all. The scripted shopper can only emit slot values, which is the one thing
     a slot-filling pipeline is good at, so every number it produced flattered V0.
   - **0 unparseable replies in 34 turns.** The forgiving parser earns nothing yet; the
     fallback to the scripted understudy has not fired once outside tests.
   - **The apparatus was being billed to the system.** First run reported V0 at
-    `overhead 8769 ms` per session against `tools 392 ms` — V0 makes no model call at
+    `overhead 8769 ms` per session against `tools 392 ms`, and V0 makes no model call at
     all. The shopper's thinking sits *inside* the session span but *between* turn spans,
     so `startup_spans()` could not catch it (it is not a root) and `rollup()` charged it
     to orchestration. Same shape as the 5.6 s encoder warm-up this tracer already had a
     remedy for. Fixed with an `eval.apparatus` span attribute, subtracted like startup,
-    and counted at the outermost span only — summing a nested model call as well
+    and counted at the outermost span only, since summing a nested model call as well
     subtracts the same seconds twice. V0 now reads **overhead 1.7 ms**.
   - **Per turn:** shopper ~1.2 s and ~330 tokens; V1 turn 2.7 s (two `qwen3:8b` calls,
     ~1.2 s each); V0 turn ~22 ms. Time to first event, median: V1 2,681 ms, V0 22 ms.
@@ -1418,12 +1418,12 @@ and my pre-registered prediction about composition was wrong
     running to the limit looking busy; it now gives up, as the scripted shopper already
     did for the same reason.
 - What it means / next step: D28 records the choice. The reveal budget, not the turn
-  budget, is what binds — worth knowing before reading anything into "turns to
+  budget, is what binds, worth knowing before reading anything into "turns to
   satisfied". Next is the pilot proper: 20 dev targets, 3 seeds, p50 and p95. At the
   smoke's rate that is roughly 25 minutes of wall clock for V0 and V1 together.
 
 ## 2026-11-20: a spoken turn works end to end, and the real model exposed two fakes
-- Question: can a shopper speak to this system and get shoes back — with every part real?
+- Question: can a shopper speak to this system and get shoes back, with every part real?
 - Setup: `src/shoesearch/api/` (FastAPI, SSE) and `web/` (AudioWorklet capture, results
   grid); `OllamaBackend` behind the existing `ModelRouter`; `qwen3:8b`; STT `medium.en`
   (D24), TTS Kokoro. Driven through the HTTP API with three of the 43 recorded takes,
@@ -1433,12 +1433,12 @@ and my pre-registered prediction about composition was wrong
     each turn transcribed, searched and spoken, with context carried forward:
     `Heels` -> `Heels/Leather` -> `Heels/Leather/Zipper` in the grid.
   - **Model choice is about behaviour, not latency** (D26). Both candidates fit the
-    budget — per turn, `qwen3:8b` 480 + 639 ms, `qwen2.5:3b` 353 + 255 ms. But asked to
+    budget: per turn, `qwen3:8b` 480 + 639 ms, `qwen2.5:3b` 353 + 255 ms. But asked to
     refine with "something with a zipper", the 3b model called `search_similar` on the
     first result, **dropping the zipper**, then said it had found "only two shoes" when
     given ten. The 8b model carried the context and added the constraint.
   - **The fake LLM had been hiding a real defect in V1.** The reply prompt was handed
-    raw item ids — `"8051306-72, 8013753-3"` — so the model could not see what it had
+    raw item ids, `"8051306-72, 8013753-3"`, so the model could not see what it had
     found. With a real model it told the shopper *"no specific leather shoes were
     listed"* while the grid beside it showed three leather shoes. `FakeLLM` ignores its
     prompt, so the bug was structurally invisible for as long as V1 was fake. Now
@@ -1446,14 +1446,14 @@ and my pre-registered prediction about composition was wrong
   - The same prompt also invited third-person narration: replies came back as "The
     shopper found 10 shoes". Fixed; replies now address the shopper directly.
   - **Warm-up, measured at startup:** encoder 9,958 ms, STT 2,910 ms, LLM 2,951 ms, and
-    **Kokoro 84,999 ms** — 85 s, far the largest, and all of it outside every turn. Worth
+    **Kokoro 84,999 ms**, 85 s, far the largest, and all of it outside every turn. Worth
     watching: it is the single thing that makes the server slow to start.
   - Five of 686 brands reached the grid percent-encoded (`L.A.M.B%2E`), because brand is
     read from the image path and the dataset encodes directory names. Fixed at ingest.
   - 11 API tests run with `Live` injected, so the suite still needs no weights, no audio
     device and no Ollama. 246 tests, 2.1 s.
-- What it means / next step: the M1 caveat — "V1 runs a literal fake LLM, so no
-  V0-versus-V1 number means anything" — is now **half** retired. V1 thinks for real; the
+- What it means / next step: the M1 caveat, "V1 runs a literal fake LLM, so no
+  V0-versus-V1 number means anything", is now **half** retired. V1 thinks for real; the
   shopper is still scripted, so the comparison still waits on the LLM shopper. Residual
   worth watching before the pilot: with five of ten results summarised, the model still
   generalises to "all" ("all with a zipper"), which is a false-claim vector the harness
@@ -1473,7 +1473,7 @@ and my pre-registered prediction about composition was wrong
 
     | containing value | contains | keep? |
     |---|---|---|
-    | `Lace up` (closure) | `Lace` (material) | no — coincidence of spelling |
+    | `Lace up` (closure) | `Lace` (material) | no, coincidence of spelling |
     | `Ankle Strap` (closure) | `Ankle` (sub-category) | no |
     | `Ankle Wrap` (closure) | `Ankle` (sub-category) | no |
     | `Boat Shoes` (sub-category) | `Shoes` (category) | **yes** |
@@ -1481,7 +1481,7 @@ and my pre-registered prediction about composition was wrong
     | `Sneakers and Athletic Shoes` | `Shoes` (category) | **yes** |
     | `Prewalker Boots` (sub-category) | `Boots` (category) | **yes** |
   - **The rule is in the data, not in a special case.** In all four keepers the contained
-    word is the sub-category's *recorded parent* — checked against the catalogue's 21
+    word is the sub-category's *recorded parent*, checked against the catalogue's 21
     `(sub_category, category)` pairs, where it holds in every instance. So a match now
     claims its span and a shorter overlapping match is dropped, unless it is a category
     the catalogue actually files that sub-category under. All 7 resolve correctly.
@@ -1493,11 +1493,11 @@ and my pre-registered prediction about composition was wrong
     wrong before anyone spoke. **Correctness and agreement are different things**, and
     only the false-claim measure moved.
 - What it means / next step: the "16 turns" estimate for the lace-up bug was the turn
-  count, not the damage — the damage was that V0 searched for a material nobody named, on
+  count, not the damage. The damage was that V0 searched for a material nobody named, on
   every one of them. Found and **not** fixed, a different defect: `Flat` and `Athletic`
   are real sub-categories filed under *Sandals* whose names are ordinary adjectives, so
   "flat ballet shoes for women" yields `category: Shoes` with `sub_category: Flat`, which
-  is **unsatisfiable** — nothing is in both. Now detectable, since the parent map exists.
+  is **unsatisfiable**, since nothing is in both. Now detectable, since the parent map exists.
   2 of 30 handwritten queries, too little to justify a behaviour change yet. Next: V1.
 
 ## 2026-11-20: fuzzy slot matching is not needed, because three things were broken
@@ -1508,7 +1508,7 @@ and my pre-registered prediction about composition was wrong
   false claims on 400 templated and 30 handwritten queries. Kill criteria fixed before
   running: **>= +0.05** turn-weighted recovery, no more false claims than exact matching
   already makes (within a point), reference phrases not contradicted.
-- Result: **the answer is no — and finding that out cost three bugs, all in our code.**
+- Result: **the answer is no, and finding that out cost three bugs, all in our code.**
   - **V0 could never match nine of its own vocabulary values.** `extract_slots` stripped
     punctuation from the shopper's text but the `Vocabulary` index only lower-cased the
     catalogue's, so "Mid-Calf", "Pull-on", "Slip-On", "T-Strap" and "Full-grain leather"
@@ -1576,7 +1576,7 @@ and my pre-registered prediction about composition was wrong
     `small.en` is **2.5x faster**, has lower WER, and one third of the memory (0.5 GB against
     1.5 GB) on a 24 GB machine that must also hold CLIP, Kokoro and an LLM.
   - **The failure modes differ in kind, and that matters more than the rates.** On the same
-    clip, `medium.en` hears "knee high for women" as "knee high for **men**" — slots
+    clip, `medium.en` hears "knee high for women" as "knee high for **men**", so slots
     `{sub_category: Knee High, gender: Women}` become `{sub_category: Knee High, gender: Men}`,
     a confident, well-formed, wrong query over the wrong half of the catalogue. `small.en`
     hears "knee hyperman" and extracts **nothing**, so the turn visibly fails and the shopper
@@ -1589,7 +1589,7 @@ and my pre-registered prediction about composition was wrong
   - Added a **slot-agreement metric** using V0's own `extract_slots`, not a copy: the share of
     turns where the transcript yields the same slots as the shopper's words. Exact match was
     always a proxy; nothing downstream compares strings to the script.
-  - **The agreed D21 bar (exact >= 0.95) is not met by anything** — best is 0.827. The spike
+  - **The agreed D21 bar (exact >= 0.95) is not met by anything**: best is 0.827. The spike
     still prints that failure rather than quietly moving the bar, as D15's did.
 - What it means / next step: D21 is superseded by **D23** (`small.en`), and the exact-match
   bar is recorded as a miss rather than retuned. The residual looks mostly recoverable in the
@@ -1610,13 +1610,13 @@ and my pre-registered prediction about composition was wrong
 - Result:
   - The capture path works: 16,005 samples for a 1.00 s take at 16 kHz, float32.
   - **The silence guard was inert, and only measuring found it.** `SILENCE_RMS` was set
-    to `1e-3` — a number that looked safely small and was never checked against a
+    to `1e-3`, a number that looked safely small and was never checked against a
     microphone. Measured on an empty room: **rms 0.0020**, i.e. *above* the threshold, so
     a take with nothing said would have been accepted as speech and sent to the model.
     The check existed, read correctly, and did nothing.
   - Calibrated against both ends rather than re-guessed. Measured over the 43 synthetic
     clips, speech is **rms 0.047** (median; range 0.045-0.051), against a room floor of
-    0.0020 — a factor of **23**. `SILENCE_RMS` is now **0.01**, the geometric middle:
+    0.0020, a factor of **23**. `SILENCE_RMS` is now **0.01**, the geometric middle:
     ~5x above the room, ~5x below speech. The room now reads as silence (0.0031 < 0.01).
   - The constant is still an assumption about one microphone in one room, so the recorder
     **measures the actual noise floor at startup** and refuses to continue if it sits
@@ -1626,7 +1626,7 @@ and my pre-registered prediction about composition was wrong
     threshold must sit between `2 x room` and `speech / 2`. Moving the constant now
     breaks a test rather than quietly disabling the guard at one end.
 - What it means / next step: this is the third time in two days that a plausible-looking
-  constant or claim survived until something measured it — the CPU-only device claim, the
+  constant or claim survived until something measured it: the CPU-only device claim, the
   warm-ups billed as overhead, now a silence threshold below the noise floor. None of the
   three would have been caught by reading the code. The recorder is ready; D21 moves to
   agreed or changes once the takes exist.
@@ -1640,7 +1640,7 @@ and my pre-registered prediction about composition was wrong
 - Result:
   - **The round trip works.** Kokoro speaks a phrase, Whisper hears it back, three for
     three on "in leather", "I'm looking for ankle boots for women" and "with a zipper".
-    STT 416-551 ms, matching the spike's 427 ms. TTS **realtime factor 0.09** — it
+    STT 416-551 ms, matching the spike's 427 ms. TTS **realtime factor 0.09**: it
     synthesises about 11x faster than the speech plays, so the assistant can start
     talking well before it has finished generating.
   - **Silence costs 4 ms, not 430 ms.** VAD short-circuits before the encoder runs, so
@@ -1648,16 +1648,16 @@ and my pre-registered prediction about composition was wrong
     means the empty-transcript path can be handled in the turn without a latency penalty.
   - **A live bug, found by adding two more warm spans to a trace that already had one.**
     `Tracer.rollup()` computed `wall_time_s` as the sum of *root* spans and then
-    `overhead_s = wall - model - tool`. Warm-ups are root spans by construction — that is
-    the whole point of them — and contain no model or tool span, so the entire model load
+    `overhead_s = wall - model - tool`. Warm-ups are root spans by construction, which is
+    the whole point of them, and contain no model or tool span, so the entire model load
     was being reported as **orchestration overhead**. Measured on the round trip before
     the fix: `overhead_s` **16.36 s** against 1.92 s of actual model time.
     `demo.py --variant v1 --trace` has been doing this since the encoder warm-up landed
     yesterday, because it builds the tracer and *then* warms: roughly 5.6 s of encoder
-    load printed as overhead. The eval harness escaped only by accident of ordering — it
+    load printed as overhead. The eval harness escaped only by accident of ordering: it
     warms before the per-session tracers exist, so the span went to a `NullTracer`.
   - Fix: `rollup()` separates root INTERNAL spans as **`startup_s`** and excludes them
-    from wall time. The test keys on *position*, not on the span name — an INTERNAL span
+    from wall time. The test keys on *position*, not on the span name. An INTERNAL span
     inside a turn is still that turn's cost. Same round trip after:
     `startup_s` 13.59 s, `wall_time_s` 2.45 s, `overhead_s` 0.52 s.
   - That remaining 0.52 s is itself the instrument working: all of it is in turn 1, and
@@ -1666,7 +1666,7 @@ and my pre-registered prediction about composition was wrong
 - What it means / next step: **orchestration overhead is the number the whole
   architecture comparison rests on** (H3, H6, and the D13 framework-overhead
   subtraction), and for a day it silently included a 5.6 s model load. The pattern is now
-  three for three — CLIP encoder, Whisper checkpoint, Kokoro pipeline — so `warm_all()`
+  three for three (CLIP encoder, Whisper checkpoint, Kokoro pipeline) so `warm_all()`
   takes anything with a `warm()` method rather than leaving three calls to be remembered
   separately. D22 records that STT and TTS emit MODEL spans without passing through
   `ModelRouter`, and why. Still open: D21 is still measured only on synthetic speech.
@@ -1688,7 +1688,7 @@ and my pre-registered prediction about composition was wrong
     budget (**2,521 ms** p50, exact 0.977). That looked like the whole finding.
   - **It was not, because the documentation is wrong about this machine.** The
     faster-whisper README lists only `cpu` and `cuda`, and CTranslate2's docs say
-    `device="auto"` always picks CPU — but the installed build prints a startup tip
+    `device="auto"` always picks CPU, but the installed build prints a startup tip
     offering an experimental Metal backend. Measured, `device="mps"` is **5.9x faster**
     on `medium.en` (2,521 -> **427 ms** p50) and 4.2x on `small.en` (732 -> 173 ms).
     The spike had hardcoded `device="cpu"` with a comment citing the README; the tip in
@@ -1706,7 +1706,7 @@ and my pre-registered prediction about composition was wrong
     442 ms on `medium.en/mps`. **25x the audio for 4% more time**: Whisper's encoder
     takes a fixed 3000-frame mel window, so at our median 1.88 s clip the encoder is
     nearly the whole cost and the decoder is rounding error. That is why `small.en` is
-    2.5x faster rather than marginally faster — it is a 12-layer d=768 encoder against
+    2.5x faster rather than marginally faster: it is a 12-layer d=768 encoder against
     24-layer d=1024, a 3.6x ratio that the measured 2.5x roughly tracks.
   - **Weighting by how often a phrase is said changes the ranking**, and it did so in the
     direction that favours the cheap model. Unweighted, `small.en` scores 0.907 and fails
@@ -1725,16 +1725,16 @@ and my pre-registered prediction about composition was wrong
     "Thank you." With `vad_filter=True`, **every** configuration returned nothing, in
     8 of 8 probes. Push-to-talk makes this routine rather than exotic: releasing the key
     early hands the model exactly this input.
-  - `int8_float16` on MPS resolves to plain `float16` — CTranslate2 says so in a warning,
+  - `int8_float16` on MPS resolves to plain `float16`, and CTranslate2 says so in a warning,
     and the timings confirm it at 426 ms against 427 ms. Quoted as corroboration that the
     harness measures what it claims to.
   - Model load is **0.8-1.3 s**, and the first transcription after a load is slower than
     the rest. The same shape as the CLIP encoder (2026-11-19, above), so STT needs the
     same `warm()` treatment at startup rather than inside the shopper's first turn.
-- What it means / next step: **D21 proposed — `medium.en`, `device="mps"`,
+- What it means / next step: **D21 proposed: `medium.en`, `device="mps"`,
   `compute_type="float16"`, `beam_size=1`, `vad_filter=True`.** 427 ms p50 is 5.3% of the
   8 s budget, and the accuracy gap to the best CPU configuration is one word, "cork", in
-  one phrase spoken once in 179 turns — not worth 2.1 seconds. `beam_size=5` buys nothing
+  one phrase spoken once in 179 turns, not worth 2.1 seconds. `beam_size=5` buys nothing
   here (identical accuracy, +80 ms), which is what short utterances predict.
   **Caveat that gates the decision: this is synthetic speech.** Kokoro is cleaner than any
   microphone, so these accuracy numbers are a floor on the error, not an estimate of it.
@@ -1761,7 +1761,7 @@ and my pre-registered prediction about composition was wrong
     warming at `n=1` covers every shopper turn completely. `search_many` (offline eval)
     pays once per new batch size and is deliberately left alone.
   - **Before and after, same trace view.** First `tool.search_text`: **5,880 ms** with
-    `--no-warm`, **22.8 ms** warmed — about 258x. The load now appears as its own
+    `--no-warm`, **22.8 ms** warmed, about 258x. The load now appears as its own
     `encoder.warm` root span of 5,612 ms, outside every turn.
   - **Visible, not merely absent.** The span is the point: without it, a warmed run and a
     run where the encoder never loaded look identical from inside a turn. A test pins
@@ -1801,19 +1801,19 @@ and my pre-registered prediction about composition was wrong
   - **The real find: the M1 tracer is silently wrong under fan-out.** A V3-shaped graph
     (orchestrator to four concurrent specialists) parented only **1 of 4** agent spans to
     the turn span. True in *both* modes: sync nodes (LangGraph ran them on 4 OS threads)
-    and async nodes (1 thread, interleaved at await points). So it is not a threading bug —
+    and async nodes (1 thread, interleaved at await points). So it is not a threading bug:
     a single explicit parent stack cannot survive concurrency of any kind. The spans still
     appear; only the tree is wrong, which is the failure mode that would have quietly
     falsified H3, H6 and the D13 overhead subtraction itself.
-  - **The remedy is proven, not just proposed.** A per-branch tracer view — own stack,
-    shared span list, seeded at an explicit parent — gives **4 of 4** in both modes while
+  - **The remedy is proven, not just proposed.** A per-branch tracer view, with its own stack,
+    a shared span list and seeded at an explicit parent, gives **4 of 4** in both modes while
     keeping the concurrency win (54-64 ms wall against 200 ms serial, ~3.4x). Recorded as
     D20.
   - A probe bug worth recording: the first async run looked *serial* (221 ms vs 200 ms) and
     correctly parented. Both were artifacts of `time.sleep` inside an async node blocking
     the event loop. With `await asyncio.sleep` the async path is concurrent and fails
     parentage exactly like the sync path. The apparent PASS was the measurement, not the
-    system — the fifth time this project's own instrument has been the thing that was wrong.
+    system: the fifth time this project's own instrument has been the thing that was wrong.
 - What it means / next step: **D13 is confirmed**; build V1 to V4 on LangGraph. D20 (the
   per-branch tracer view) must land **before V2**, not before V1, because V1 is linear and
   unaffected. Re-measure overhead in the M2 pilot once real Ollama calls and streaming are
@@ -2019,7 +2019,7 @@ and my pre-registered prediction about composition was wrong
   exists to resolve. On the question that can be answered, the retrieval finds the right
   kind of shoe reliably on natural language. Recommend GO with the gate restated against
   the oracle ceiling rather than an absolute recall, and H1 left open.
-- Follow-up, same day: the replacement bar is written up as **D17 (proposed)** — natural-
+- Follow-up, same day: the replacement bar is written up as **D17 (proposed)**, natural-
   language attribute precision@10 >= 0.65 as the primary number, and exact-item recall@50
   >= 0.15 *of the oracle ceiling* as the secondary. Measured: 0.677 and **17.4% of the
   ceiling**, so both pass. Stated plainly in the decision log and in the benchmark output:
