@@ -190,8 +190,13 @@ Must:
       **D49 stays Proposed**: nothing shows the better distribution *scores* better, and the
       prompt nudge sends 36 of 45 refinements to the ~485x-cost tool (D41). A session run
       decides it)
-- [ ] **Decision gate: D12, the Azure hosting option.** Ask before creating anything; the
-      100 USD cap and the no-always-on rule stand
+- [x] **Decision gate: D12, the Azure hosting option** — **deferred to M4** by the owner
+      2026-11-27, with the groundwork recorded so the M4 call is a decision and not an
+      investigation. Nothing created in Azure; spend stays 0 of the 100 USD cap. The fact
+      that decides most of it: `qwen3:8b` is **not** available as a serverless pay-per-token
+      model, so managed endpoints would demo a different system from the one measured. A T4
+      VM (~0.53 USD/hour) runs the real models for ~5 USD of demo use. Either way the Azure
+      demo cannot be a latency demo — a T4 is not this machine's Metal
 - [ ] Lab-notebook entries as results land
 
 Stretch:
