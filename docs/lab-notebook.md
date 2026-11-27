@@ -12,6 +12,55 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: the better tool distribution does not score better, and on V3 the reorder never landed
+
+- Question: D49's open limit. The probe showed the tool distribution *can* be moved by
+  presentation alone. Nothing showed the moved distribution *scores* better, and D49 stayed
+  Proposed on exactly that. A session run decides it.
+- Setup (models, data, seed, commit): `eval/run_harness.py --variants V1-full,V3 --shopper llm
+  --agent-backend ollama --split dev --seeds 3 --menu {shipped,relevance-first}`, 120 sessions
+  per arm, 20 dev targets x seeds 17/18/19, `qwen3:8b` thinking, `llama3.2-vision:11b`
+  shopping, V3's talker `qwen3:1.7b`. 4h23m wall clock on Metal, zero cloud spend. Arms differ
+  by the **order of the tool menu and nothing else**: `search_relevance` moves from fifth to
+  third, no words changed. Arm D of the probe (the prompt nudge) is deliberately absent: it
+  sends 36 of 45 refinements to the ~485x-cost tool (D41), which would confound a better
+  choice with a more expensive one. Scored with `best_turn_precision` (D52), paired on
+  (target, seed), 2000-resample bootstrap, seed 17. Runs at `eval/runs/d49-shipped.json` and
+  `eval/runs/d49-relevance-first.json`.
+- Result (numbers):
+  - **The control reproduces D48 exactly, on an independent run three weeks later.** V1-full
+    picks `search_relevance` on **8 of 430** turns and V3 on **0 of 431**, which are D48's two
+    numbers and D48's two turn counts. The `--menu shipped` path is behaviourally identical to
+    what shipped, so any arm-B difference has one possible cause.
+  - **Arm B moves V1-full as the probe predicted.** `search_relevance` goes from 8 picks to
+    **40**, and from 22.2% to **58.0%** of refinements (probe: 20.0% to 66.7%). Refinements
+    overall nearly double, 36 to 69.
+  - **It buys nothing.** V1-full, relevance-first minus shipped, paired n=60: satisfied@1
+    **-0.067** [-0.150, +0.000] 1-5; satisfied@5 **+0.017** [-0.033, +0.083] 2-1; constraint
+    precision@5 **-0.020** [-0.060, +0.020] 10-13. **Nothing separates**, and the point
+    estimate on two of the three is negative. Cost is flat: 14.3 to 14.7 calls/session, 3,229.6
+    to 3,067.2 ms mean turn.
+  - **On V3 the reorder never landed, and the reason is in V3's own prompt.** V3 picks
+    `search_relevance` **0 of 374 refinements** with it sitting third, exactly as it did with it
+    sitting fifth. The menu renders correctly and V3 consumes it: `RETRIEVAL_PROMPT` names
+    `search_composed` and `search_rewritten` in its guidance line and uses `search_composed`
+    again in its JSON example, while `search_relevance` appears nowhere outside the rendered
+    menu. **A tool named in the prompt beats a tool moved up the menu.**
+  - **The reorder still changed V3, sideways, and it cost something.** `search_rewritten`
+    collapses 79 to **6** and `search_composed` rises 281 to **368**. V3 constraint precision@5
+    **-0.040 [-0.073, -0.010], 5-15 paired, separated**, with 40 of 60 sessions tied. Treat it
+    as suggestive, not settled: it is one separation in six comparisons, near the rate chance
+    alone would give.
+- What it means / next step: **D49's answer is no, and the menu does not change.** The criterion
+  was fixed in writing before the run and it is not met. Two things are worth carrying. First,
+  the probe was faithful about the distribution and silent about the score, which is exactly the
+  limit D49 recorded about itself, so the pre-registered caution paid: applying the reorder on
+  the probe alone would have shipped a change that is neutral at best and, on V3, measurably
+  harmful. Second, **D48's zero has two different causes, not one.** For V1 it was position,
+  and position fixes it. For V3 it is a prompt that names the competitors, which no amount of
+  reordering reaches. D49's own revisit line flagged V3's 281 `search_composed` picks as
+  unexplained by the probe; this explains them.
+
 ## 2026-11-27: the VLM gate passes, and it was wrong three times first
 
 - Question: which small VLM captions the catalogue, and is a caption index worth building at

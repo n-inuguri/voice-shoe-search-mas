@@ -312,7 +312,16 @@ Must:
 
 Stretch:
 - [ ] Hosted reference run against a frontier model, inside a 30 USD sub-cap
-- [ ] Settle D49 with a session run: does the better tool distribution actually score better?
+- [x] Settle D49 with a session run: does the better tool distribution actually score better?
+      (done 2026-11-27: **no, and the menu does not change.** 240 sessions on dev, both arms
+      differing only in the order of the tool menu. The control reproduces D48 exactly on an
+      independent run, 8 of 430 for V1-full and 0 of 431 for V3. Arm B moves V1-full's
+      distribution as the probe predicted, `search_relevance` 8 picks to 40 and 22.2% to 58.0%
+      of refinements, and **nothing separates on any metric** at flat cost, so **D49 is
+      Rejected** by the criterion fixed before the run. On V3 the reorder does not land at all:
+      0 of 374 refinements with the tool sitting third, because `RETRIEVAL_PROMPT` names the
+      two competitors and uses one in its example. **A tool named in the prompt beats a tool
+      moved up the menu**, so D48's zero has two causes and only one is position. D56)
 - [ ] A held-out split or near-duplicate subset, which would let D40's gate be re-run and
       make V3's k=5 advantage measurable
 
