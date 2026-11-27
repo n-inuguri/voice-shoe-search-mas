@@ -367,17 +367,18 @@ score by **5.8×**, and everything measured against it until then was worthless.
 Three more arrived after I first drafted this section, and they are the three I would now
 lead with, because each breaks a different assumption the earlier eight all shared.
 
-**A control that could not fail.** Section 8 of this post reports that my talker-reasoner
-variant tied the single agent on 60 of 60 sessions — 0 wins, 0 losses, identical result
-sequences — and I presented that exact tie as evidence the apparatus was sound. It was not
+**A control that could not fail.** An earlier draft of section 8 reported that my
+talker-reasoner variant tied the single agent on 60 of 60 sessions — 0 wins, 0 losses,
+identical result sequences — and I presented that exact tie as evidence the apparatus was
+sound. It was not
 evidence of anything. Both architectures were choosing from a menu of **two** tools, and with
 two tools there is almost nothing to choose; the tie was a property of the menu, not of the
 architectures. When I later gave every variant the same four tools, so that the comparison
 was about architecture rather than toolbox, the two disagreed on three of the sixty. A
 control that cannot fail is not a control, and the way this one presented itself — a perfect,
-suspiciously clean tie — was precisely what made it persuasive. I have left the claim
-standing in section 8 with a correction attached, because deleting it would remove the only
-evidence that I made the mistake.
+suspiciously clean tie — was precisely what made it persuasive. Section 8 carries the
+correction in place rather than a silent edit, because deleting the claim would remove the
+only evidence that I made the mistake.
 
 **The instrument was right and the product was wrong.** Ten faults in, every one had made the
 *measurement* wrong while the system worked. This one ran the other way. The live app built
