@@ -1,0 +1,298 @@
+# I built the multi-agent variants. None of them beat the single agent. Here is what I learned instead.
+
+The [previous post](multi-agent-patterns-and-anti-patterns.md) read four sources on
+multi-agent systems and ended on a prediction. Google's capability-ceiling result says
+coordination's returns diminish once your single agent is already above roughly 45%. Mine was
+at 96.7%. So I wrote down, before building anything, that adding agents should buy me very
+little, and I fixed a pass bar in writing at the same time: some variant must beat the single
+agent, paired, at p < 0.05.
+
+This post is what happened. The short version is that the prediction held and nothing beat
+the single agent. The longer version is more useful, because the three most interesting
+results are not about which architecture won. They are about a control that could not fail, a
+tool nobody picked, and two metrics that between them could not measure the thing I was
+trying to measure.
+
+A word on the system, briefly. It is a voice-driven shoe-search assistant over 50,066 shoes
+from a public catalogue. A shopper describes a shoe, sees ten results, and refines by voice
+until they are happy. Five architectures sit behind one interface: **V0**, a conventional
+rules-and-keywords pipeline with no model in it; **V1**, a single agent with retrieval tools;
+**V2**, a talker-reasoner, where a small fast model speaks while a larger one searches;
+**V3**, a specialist team of four roles; and **V4**, a router. A simulated shopper from a
+different model family pursues a hidden target it is never shown. Everything runs locally on
+one laptop.
+
+---
+
+## 1. The gate failed
+
+Sixty sessions per variant on the development split, paired on the same target and seed, so
+every comparison is like against like. Against V1:
+
+| | k=1 | k=5 |
+|---|---|---|
+| V2 talker-reasoner | 3-0 up, p=0.25 | 1-0 up, p=1.00 |
+| V3 specialist team | 6-12 **down**, p=0.24 | 3-1 up, p=0.63 |
+
+Not one result reaches significance in either direction. The bar was fixed in advance
+precisely so this reading could not be negotiated afterwards, and it was not met, so the
+router I had planned over V2 and V3 was dropped. V4 became a router over V0 and V1 instead,
+which is the one pair with a difference worth trading on: V1 beats V0 by +0.283 at k=1 with
+p=0.0015, and costs about a hundred times the latency, 2,662 ms against 24.5 ms to first
+result.
+
+Three things make that verdict stronger than "no significant difference", and the second two
+are the reason this post is not three paragraphs long.
+
+---
+
+## 2. The control that could not fail
+
+Here is the mistake I would most like other people to avoid.
+
+Before the gate, I had a result I was proud of. V2 tied V1 on **60 of 60 sessions**: zero
+wins, zero losses, identical result sequences in every single one. I treated that perfect
+agreement as evidence the rig was trustworthy. Of course the talker ties, I reasoned, because
+it never touches retrieval. The tie was structural, and a structural tie showing up exactly
+as predicted means the apparatus works.
+
+It was not evidence of anything. Both architectures were choosing from a menu of **two**
+tools, and with two tools there is barely a choice to make. When I later gave every variant
+the same four tools, so the comparison was about architecture rather than toolbox, V1 and V2
+started disagreeing on three of the sixty.
+
+**A control that cannot fail is not a control.** The uncomfortable part is the shape of it: a
+perfect, suspiciously clean result is the most persuasive kind, and it is also the kind most
+likely to be measuring nothing. I had the explanation ready before the number arrived, which
+is how it slipped past.
+
+That tool-parity change produced a second result I did not expect. Giving the single agent
+*more* tools made it **worse**: 0.967 satisfied@5 with two tools against 0.900 with four, and
+0-4 on paired sessions. Hold that thought for section 4.
+
+---
+
+## 3. The one difference the scores could not show
+
+Handed the identical four-tool menu, V3's retrieval specialist used the refinement strategy
+on **83% of turns**. V1 used it on **0.9%**.
+
+Same tools, same model weights, same prompt-level access to everything. The only difference is
+that V3's retrieval agent has one job and V1's agent has several. **Narrowing an agent's job
+changes what it reaches for**, and it changes it by nearly two orders of magnitude.
+
+That bought V3 the best satisfied@5 of the three (0.933) and the best hard-band score, while
+costing it the worst k=1 result, at 2.6 times the model calls and 3.1 times the tokens.
+
+I think this is the most transferable finding in the project, and no accuracy number shows
+it. If you are evaluating architectures only on outcome metrics, this difference is invisible
+to you, and it is the thing that actually distinguishes them.
+
+---
+
+## 4. The best tool I had, nobody picked
+
+I then built a third retrieval strategy, a classical relevance-feedback method that moves the
+query toward the shoes on the page that match the request and away from the ones that do not.
+Measured offline against the other two strategies on 400 mined query pairs, it won clearly: it
+was the best of the three and ran at a fraction of the cost of the nearest rival.
+
+I put it on every agent's menu and re-ran sixty sessions per variant, about 430 turns each.
+
+**The specialist team picked it zero times out of 431 turns.** The single agent with the full
+menu picked it 8 times out of 430.
+
+I had predicted in writing that the offline win would mostly not transfer, because these
+agents overwhelmingly do not refine, and a strategy that is never selected cannot help. It
+still surprised me to see the zero. Note that V3 is the variant that refines *constantly*: it
+composed on 281 turns and rewrote on 79. It had the better tool available on every single
+turn and never took it.
+
+### So why not?
+
+Three candidates, with very different implications. The menu, the prompt, or the model. The
+third mattered most: if an 8B model simply cannot choose between tools, then every
+architecture result above is a result about that model rather than about architecture, and
+the honest thing would be to say so in those words.
+
+The cheapest experiment that could tell them apart turned out to be a stateless probe. Sixty
+real decision points replayed out of a finished run, one model call each, no retrieval and no
+simulated shopper, four arms each changing exactly one thing. Ten minutes, against the two and
+a half hours a session run costs.
+
+What licenses the whole thing is that the control arm reproduces what it replaces. Run with
+the shipped prompt and menu, it refines on 8.3% of turns against the real run's 8.4%, and
+sends 20.0% of those to the strategy in question against the real run's 22.2%. A stateless
+probe with no memory reproduced a two-and-a-half-hour run's tool distribution.
+
+| arm | refines | share going to the new strategy | floor |
+|---|---|---|---|
+| as shipped | 8.3% | 20.0% | 92.9% |
+| **menu order changed** | 15.0% | **66.7%** | 85.7% |
+| menu wording changed | 56.7% | 52.9% | 85.7% |
+| one line added to the prompt | **75.0%** | 20.0% | 85.7% |
+
+**The model is exonerated.** The "floor" column is fourteen hand-written turns where the
+coarse call has one defensible answer, such as an opening request that must be a fresh search
+or "the third one but in black" that must be a refinement. The model gets twelve or thirteen
+of fourteen in every arm. It can make the call.
+
+**Moving one line up the menu, changing no words, took the strategy from 1 pick to 6**, and
+from 20% to 67% of all refinement choices. Here is why, and it is embarrassing in hindsight.
+The three refinement tools were described like this:
+
+```
+search_composed(item_id, feedback)   - take one shown shoe and change it
+search_rewritten(item_id, feedback)  - describe one shown shoe changed, then search for that
+search_relevance(item_id, feedback)  - change one shown shoe, using the whole page to judge what fits
+```
+
+They are the same sentence. With nothing to tell them apart, the model took whichever came
+first. That is the whole of the zero.
+
+So **"the agents cannot choose" becomes "the menu could not be chosen from"**, and it is the
+same wall as the tool-parity result in section 2 seen from the other side. There, adding tools
+made the single agent worse. Here, adding the best tool available changed nothing. Both say
+these agents cannot tell which instrument a turn calls for, and the fix is not a better
+instrument.
+
+One honest caveat, which is why I have not yet shipped the reordered menu as an improvement:
+**nothing here shows that a better distribution scores better.** There is no oracle saying
+which refinement tool a given turn deserves. The arms establish that the picks are an artefact
+of presentation, not that fixing the presentation helps accuracy. Claiming the win now would
+be the same error as section 6 below, one level up.
+
+If you are deciding whether to build multi-agent, this is the shape I would look for first.
+**Before adding coordination, check whether your agent can already choose sensibly among the
+capabilities it has.** Mine could not, and every capability I added after that point it was
+free to ignore.
+
+---
+
+## 5. Labelling the failures, and the worst one is the baseline's
+
+[MAST](https://arxiv.org/abs/2503.13657), the Multi-Agent System Failure Taxonomy, is
+fourteen failure modes in three categories, built from 1,600+ annotated traces. I labelled 240
+sessions and 1,732 turns against it, using deterministic rules over the traces and the
+catalogue rather than the paper's LLM-as-judge. Rules because these are predicates over data I
+already have, which makes them free, reproducible and unit-testable, and because by this point
+in the project I did not need another instrument I could not see inside.
+
+Per 100 turns:
+
+| mode | V0 | V1 | V2 | V3 |
+|---|---|---|---|---|
+| disobey task specification | 29.0 | 27.8 | 29.9 | 30.1 |
+| **step repetition** | **55.5** | 7.1 | 8.2 | 3.3 |
+| loss of conversation history | 37.6 | 43.0 | 41.8 | 45.9 |
+| unaware of termination conditions | 9.7 | 10.5 | 9.8 | 10.9 |
+| false attribute claims | 4.6 | 1.9 | n/a | n/a |
+
+**The single largest failure label in the project belongs to the conventional pipeline.** V0
+shows a byte-identical page of results on 55.5% of its turns. Say "something a bit dressier"
+and the same ten shoes come back, silently, because no keyword matched and the query never
+changed. I had been demonstrating that as an anecdote for weeks. It is more than half of every
+conversation V0 has.
+
+Two things about the restraint in that table, because they are the point of using a taxonomy
+rather than inventing one.
+
+**Five of the fourteen modes are not detectable from my traces, and the report says so rather
+than printing a number.** Three of them need the messages agents send each other, which my run
+files do not record. Printing 0.0% for "ignored other agent's input" would read as a clean
+bill of health for something I cannot see. Six more are marked not-applicable for V0 and V1,
+which have no second agent to misread.
+
+**And one of the project's own hypotheses turned out to be unanswerable as posed.** I had
+written, back at the start, that a critic should reduce the rate of false attribute claims.
+Only V3 has a critic. But V2 and V3 speak exactly once per turn, and that once is *before*
+retrieval: the talker is handed no results on purpose, precisely so it cannot invent any.
+**Neither ever tells the shopper what was found.** There is no claim about the results for a
+critic to catch. The hypothesis cannot be tested on the architectures it was about.
+
+That also reframes V2's case. Its selling point was speaking about a third of a second before
+the results appear. The head start is real. What arrives in it is a restatement of the
+shopper's own request, not a description of anything. It is not a faster description. It is a
+different and emptier sentence.
+
+### Three drafts of those detectors were wrong
+
+Worth saying plainly, because it is the same lesson as section 2. My first detector for
+"disobeys its role" counted any first-person opening and scored **99.8%**. Then I read the
+talker's prompt, which *instructs* it to say what it is about to go looking for. My first
+false-claim detector scored **43.5%**, until I read the flagged lines and found "athletic
+shoes" being called a false claim against a page of *Sneakers and Athletic Shoes*. My second
+role detector counted near-verbatim restatement and scored **16.4%**, until the architecture's
+own documentation turned out to specify restatement.
+
+All three failed the same way: **they labelled prompted behaviour as failure.** All three were
+caught by reading raw output rather than the aggregate. The tests I eventually wrote are
+mostly tests asserting that specific things are *not* failures, which is an odd-looking test
+suite and the right one.
+
+---
+
+## 6. Two metrics that bracket the answer without covering it
+
+Every comparison above carried a caveat I got tired of writing: *not measurable here*.
+
+The primary metric asks whether any acceptable shoe appears in the top five. It **saturates**.
+The easy and medium difficulty bands sit at 1.000 for every architecture, leaving four
+sessions of headroom in a run of sixty. You cannot detect an improvement against a ceiling,
+so the honest statement was always "not measurable", which is weaker than a result.
+
+The obvious alternative is to ask for the exact target shoe. That is worse. It **floors**:
+0.000 at k=1 for every architecture and between 0.017 and 0.050 at k=5. Roughly 125 shoes in
+this catalogue satisfy any four-attribute description equally well, so the specific target is
+essentially never retrieved by anybody.
+
+So the two metrics I had **bracketed the useful range without covering it**. One could not go
+up, the other could not come off the floor. That diagnosis is worse than "my task is too
+easy", and it took embarrassingly long to see, because each metric looks reasonable on its
+own.
+
+The fix was not a harder dataset. It was counting *how much* of the page satisfies the
+target's constraints, rather than whether any of it does, and taking the best page a session
+produced:
+
+| | mean [95% CI] | at ceiling | at floor |
+|---|---|---|---|
+| V0 | 0.437 [0.360, 0.510] | 4/60 | 10/60 |
+| V1 | 0.577 [0.503, 0.647] | 9/60 | 6/60 |
+| V2 | 0.597 [0.523, 0.667] | 11/60 | 5/60 |
+| V3 | 0.530 [0.450, 0.603] | 7/60 | 4/60 |
+
+Paired, V1 over V0 is **+0.140 [+0.060, +0.217], 29 wins to 10**, where the saturating metric
+gave 8-0. Roughly five times the usable comparisons out of the same sessions.
+
+Two things make this worth more than a harder split would have been. It is computed from runs
+**already on disk**, so every comparison I had already recorded gained resolution
+retroactively, where regenerating the task would have invalidated them instead. And **it
+changed no verdict**. No variant beats V1 on the new metric either. That is the same answer
+from an instrument that could have given a different one, which is worth considerably more
+than the same answer from an instrument that could not.
+
+---
+
+## What I would tell you to do
+
+1. **Take the single-agent number first, and write your prediction down before you build.**
+   The literature gives you a threshold worth checking yourself against, and a prediction
+   recorded in advance is the only kind that can be wrong.
+2. **Fix your pass bar in writing before the numbers exist.** Mine failed, and because it was
+   fixed in advance I could not talk myself out of it afterwards.
+3. **Check your agent can choose among the capabilities it already has**, before adding
+   coordination or capabilities. Mine could not, and the cause was five tool descriptions that
+   were indistinguishable from each other.
+4. **Distrust your clean results hardest.** The control that ties perfectly, the metric that
+   reproduces, the number that confirms what you expected. Two of my three worst measurement
+   errors looked like successes.
+5. **Read raw output, not just aggregates.** Every detector error above was invisible in the
+   summary statistics and obvious in the first ten lines of raw text.
+
+The headline result of this project so far is a negative one: on this task, with these models,
+on this hardware, multi-agent architectures do not beat a single agent, and I cannot
+distinguish them at p < 0.05 even with a metric that has room to show it. I would not
+generalise that past my own task. What I would generalise is everything in sections 2, 4 and 6,
+which is not about multi-agent systems at all. It is about how hard it is to measure anything
+honestly, and how much of the work is checking the instrument rather than reading it.
