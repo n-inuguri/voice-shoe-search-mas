@@ -207,8 +207,11 @@ Carried into M4 from M3:
 - **VLM enrichment**: gated and passed, then deferred by the owner. Nothing built (D55).
 - **H5's hypothesis stays unanswerable as written**, because V2 and V3 speak once per turn
   before retrieval, so they never describe results and a critic has no claim to catch (D50).
-- **D49 stays Proposed**: nothing shows the better tool distribution *scores* better, and the
-  prompt nudge sends 36 of 45 refinements to the ~485x-cost tool. A session run decides it.
+- *(Settled 2026-11-27: this said **D49 stays Proposed**, which it no longer is. The session
+  run it asked for was run and **D49 is Rejected**: arm B moves V1-full's distribution as
+  predicted and nothing separates on any metric, so the menu does not change. On V3 the
+  reorder does not land at all, because `RETRIEVAL_PROMPT` names the two competitors, so
+  **D48's zero has two causes and only one is position**, D56.)*
 - Reciprocal-rank fusion is specified in D5 and the architecture and **exists nowhere in the
   repo**. It had one purpose, fusing the image and caption indexes, and enrichment is deferred.
 
@@ -245,7 +248,10 @@ Must:
       rewording takes the refinement rate 8.3% -> 56.7%; a prompt line takes it to 75.0%.
       **D49 stays Proposed**: nothing shows the better distribution *scores* better, and the
       prompt nudge sends 36 of 45 refinements to the ~485x-cost tool (D41). A session run
-      decides it)
+      decides it. **That run happened on 2026-11-27 and D49 is now Rejected**: the
+      distribution moved as predicted and no metric separated, so the menu is unchanged.
+      Left as delivered with the outcome noted, rather than rewritten, because M3's own
+      lesson was a checklist asserting a decision that had already been superseded)
 - [x] **Decision gate: D12, the Azure hosting option**: **deferred to M4** by the owner
       2026-11-27, with the groundwork recorded so the M4 call is a decision and not an
       investigation. Nothing created in Azure; spend stays 0 of the 100 USD cap. The fact
@@ -299,8 +305,16 @@ Per `docs/plan.md`. The variants are built and measured, so M4 is analysis, the 
 decision M3 deferred, and the technical report.
 
 Must:
-- [ ] Full evaluation runs as overnight batches, beyond the 20-target dev split
-- [ ] Analysis with confidence intervals; tables and charts for H1 to H6
+- [x] Full evaluation runs as overnight batches, beyond the 20-target dev split
+      (done 2026-11-28: 40 held-out targets x 3 seeds = 120 sessions for each of six
+      variants, **zero overlap with dev**, bands 13/14/13, 8h05m on Metal, every exit 0,
+      zero cloud spend. `eval/runs/heldout-*.json`, one file per variant so an interrupted
+      batch loses only the variant in flight)
+- [~] Analysis with confidence intervals; tables and charts for H1 to H6
+      (tables done 2026-11-28: `eval/heldout_report.py` prints every comparison with a
+      paired bootstrap CI and an exact sign test, from the run files rather than by hand,
+      which is D53's standing revisit condition. **Charts are not done**: no plotting
+      library is installed)
 - [ ] **Decision gate: D12, the Azure hosting option**, deferred from M3. The fact that
       decides most of it is already established: `qwen3:8b` is **not** available as a
       serverless pay-per-token model, so managed endpoints would demo a different system
@@ -322,8 +336,13 @@ Stretch:
       0 of 374 refinements with the tool sitting third, because `RETRIEVAL_PROMPT` names the
       two competitors and uses one in its example. **A tool named in the prompt beats a tool
       moved up the menu**, so D48's zero has two causes and only one is position. D56)
-- [ ] A held-out split or near-duplicate subset, which would let D40's gate be re-run and
-      make V3's k=5 advantage measurable
+- [x] A held-out split or near-duplicate subset, which would let D40's gate be re-run and
+      make V3's k=5 advantage measurable (done 2026-11-28, and **it answered the opposite
+      way**: the ceiling lifts, `satisfied@5` spanning 0.592 to 0.817 with no band pinned,
+      and **V3 has no k=5 advantage to make measurable**. It is nominally *behind* V1-full
+      on all three metrics at 38.9 calls and 10,152 ms a turn. D40's gate was re-run as
+      written and **fails again, with nothing at p < 0.05 in either direction**, so M2's
+      *not measurable here* caveat is discharged rather than inherited. D57)
 
 Out of scope for M4 unless a result demands it: VLM enrichment (gated and deferred, D55),
 a second agent framework, any always-on cloud resource.

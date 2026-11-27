@@ -12,6 +12,66 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-28: D40's gate fails again with the ceiling gone, and that discharges the caveat
+
+- Question: M2's gate failed with a caveat attached to it, *not measurable here*, because
+  `satisfied@5` sat at 1.000 on two of three dev bands. Does a multi-agent variant beat the
+  single agent when the metric has room to show it?
+- Setup (models, data, seed, commit): `eval/run_harness.py --split held_out --seeds 3 --menu
+  shipped`, 40 held-out targets x 3 seeds = **120 sessions per variant**, six variants, **zero
+  overlap with the 20 dev targets**, bands 13 easy / 14 medium / 13 hard. `qwen3:8b` thinking,
+  `llama3.2-vision:11b` shopping, V3's talker `qwen3:1.7b`. Six separate invocations, one per
+  variant, because the harness writes its file at the end of a run and a single combined
+  invocation that dies at hour seven loses everything. **8h05m wall clock on Metal, every exit
+  0, zero cloud spend.** Reported by `eval/heldout_report.py`. The gate is as fixed in writing
+  in D40: a multi-agent variant must beat V1 at p < 0.05, under tool parity (D42), so the arms
+  are V1-full, V2-full and V3 holding the same menu.
+- Result (numbers):
+  - **The ceiling is gone, and it was a sampling artefact as much as a metric one.**
+    `satisfied@5` lands at **0.592 to 0.817** across variants against dev's 0.933 to 0.967,
+    with no band pinned. The band proportions are near identical (dev 35/30/35, held out
+    32.5/35/32.5), so this is not a difficulty-mix effect: **the 20 dev targets were an
+    optimistic draw within their own bands.**
+
+    | variant | satisfied@1 | satisfied@5 | precision@5 | calls | mean turn |
+    |---|---|---|---|---|---|
+    | V0 | 0.333 [0.250, 0.417] | 0.592 [0.508, 0.675] | 0.312 | 0.0 | 26.5 ms |
+    | V1 | 0.592 [0.500, 0.683] | 0.783 [0.708, 0.850] | 0.488 | 14.9 | 2,788 ms |
+    | V4 | 0.592 [0.500, 0.675] | 0.767 [0.692, 0.842] | 0.492 | n/a | 1,801 ms |
+    | V1-full | 0.592 [0.500, 0.675] | 0.800 [0.725, 0.867] | 0.488 | 14.7 | 3,127 ms |
+    | V2-full | 0.625 [0.533, 0.708] | 0.817 [0.742, 0.883] | 0.502 | 15.3 | 1,812 ms |
+    | V3 | 0.558 [0.467, 0.642] | 0.783 [0.708, 0.858] | 0.447 | 38.9 | 10,152 ms |
+
+  - **D40's gate fails again, and this time without the caveat.** Against V1-full, paired on
+    (target, seed), n=120: V2-full is **+0.033 (6-2, p=0.2891)** at k=1, **+0.017 (2-0,
+    p=0.5000)** at k=5 and **+0.013 [-0.003, +0.032] (10-4, p=0.1796)** on precision; V3 is
+    **-0.033 (14-18, p=0.5966)**, **-0.017 (5-7, p=0.7744)** and **-0.042 [-0.085, -0.000]
+    (27-39, p=0.1753)**. **Nothing reaches p < 0.05 in either direction.** V2-full is
+    nominally ahead on all three and never separates; V3 is nominally behind on all three.
+  - **V1 over V0 replicates and grows.** satisfied@1 **+0.258 [+0.183, +0.342], 33-2**;
+    satisfied@5 **+0.192 [+0.117, +0.275], 26-3**; precision **+0.177 [+0.127, +0.227],
+    59-11**. All three separated, all p < 0.0001.
+  - **H6 holds at scale.** V4 ties V1 on all three (**+0.000** 14-14, **-0.017** 5-7,
+    **+0.003** 28-28) while beating V0 by the margin V1 does (+0.258, 31-0; +0.175, 22-1;
+    +0.180, 54-3), at **1,801 ms against 2,788 ms**.
+  - **D43(a) does not replicate.** It recorded the four-tool V1 as scoring *worse* than the
+    two-tool one (0.900 against 0.967, 0-4 paired, p=0.125 on dev). Held out, V1-full minus V1
+    is **+0.000 (6-6)**, **+0.017 (3-1, p=0.6250)** and **-0.000 (15-17, p=0.8601)**. The extra
+    tools are **neutral, not harmful**.
+  - **V3's cost case is now overwhelming**: 38.9 calls and 10,152 ms per turn, 3.6x V1's turn
+    latency, for nominally the worst accuracy of the three parity arms.
+- What it means / next step: **the strongest negative result in the project, and the one it
+  was built to produce.** M2 could say only *no variant beats V1, and the dev split could not
+  have shown it if one did*. Held out, on six times the targets with the metric off its
+  ceiling, the answer is the same and the hedge is gone. D43 stands, D54 stands, and the
+  literature's prediction written down before building holds on the harder test. Two
+  corrections follow: D43(a)'s **conclusion** survives (two tools, not four, since the extra
+  two cost 339 ms a turn for nothing) but its **stated reason** does not, which is the D53
+  pattern again of a decision being right for a reason that was not. And V4's `model_calls`
+  read 0 in every run file ever written, because the harness fills cost from
+  `architecture.router` and V4 owns no router; D54's published 7.7 calls came from spans in
+  the log, so the figure was right and the file was wrong. Fixed, with tests.
+
 ## 2026-11-27: the better tool distribution does not score better, and on V3 the reorder never landed
 
 - Question: D49's open limit. The probe showed the tool distribution *can* be moved by

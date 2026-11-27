@@ -110,6 +110,26 @@ def decide(utterance: str, standing: Slots, vocabulary: Vocabulary) -> RouteDeci
     return RouteDecision("V0", "parse adds a constraint", added)
 
 
+class _BranchCost:
+    """Reads ``call_count`` and ``total_tokens`` across both branches.
+
+    A thin view rather than a counter, so it cannot drift from the routers it
+    reports on, and so a branch without a router (V0 makes no model call)
+    contributes zero rather than raising.
+    """
+
+    def __init__(self, cheap: object, capable: object) -> None:
+        self._routers = tuple(r for r in (cheap, capable) if r is not None)
+
+    @property
+    def call_count(self) -> int:
+        return sum(getattr(r, "call_count", 0) for r in self._routers)
+
+    @property
+    def total_tokens(self) -> int:
+        return sum(getattr(r, "total_tokens", 0) for r in self._routers)
+
+
 class V4Router:
     """One classifier, two architectures, no model call of its own."""
 
@@ -131,6 +151,21 @@ class V4Router:
         self._standing: dict[str, Slots] = {}
         #: Every decision made, in order. The harness reports over these.
         self.decisions: list[RouteDecision] = []
+
+    @property
+    def router(self) -> _BranchCost:
+        """The two branches' model spend, summed, for the harness to read.
+
+        The harness reads ``architecture.router.call_count`` to fill a
+        session's cost (``eval/harness.py``). V4 owns no router: its spend
+        lives in whichever branch the classifier picked, so without this the
+        run file recorded **0 calls and 0 tokens for every V4 session**, which
+        is a number that looks measured and is not. The classifier itself is
+        free by design, so summing the branches is the whole cost.
+        """
+        return _BranchCost(
+            getattr(self.cheap, "router", None), getattr(self.capable, "router", None)
+        )
 
     def standing_for(self, session: SessionState) -> Slots:
         return self._standing.get(session.session_id, Slots())

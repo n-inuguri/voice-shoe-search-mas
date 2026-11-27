@@ -21,7 +21,7 @@ from shoesearch.agents.interface import (
     Utterance,
 )
 from shoesearch.agents.v0_pipeline import Slots, Vocabulary
-from shoesearch.agents.v4_router import V4Router, decide
+from shoesearch.agents.v4_router import V4Router, _BranchCost, decide
 
 VOCABULARY = Vocabulary.from_values(
     categories=["Boots", "Shoes"],
@@ -170,3 +170,35 @@ async def test_two_sessions_do_not_share_standing_slots() -> None:
     async for _ in v4.respond(first, Utterance("I want leather boots")):
         pass
     assert v4.standing_for(second).is_empty()
+
+
+class _CountingRouter:
+    def __init__(self, calls: int, tokens: int) -> None:
+        self.call_count = calls
+        self.total_tokens = tokens
+
+
+class _Branch:
+    def __init__(self, router: object | None) -> None:
+        if router is not None:
+            self.router = router
+
+
+def test_v4_reports_both_branches_model_spend() -> None:
+    """V4 owns no router, so without this the run file recorded 0 calls.
+
+    The harness fills a session's cost from ``architecture.router.call_count``.
+    V4's spend lives in whichever branch the classifier picked, and a missing
+    attribute read as zero, which is a number that looks measured and is not.
+    """
+    cost = _BranchCost(_CountingRouter(3, 100), _CountingRouter(5, 250))
+    assert cost.call_count == 8
+    assert cost.total_tokens == 350
+
+
+def test_v4_cost_tolerates_a_branch_with_no_router() -> None:
+    """V0 makes no model call and carries no router; it contributes zero."""
+    cost = _BranchCost(None, _CountingRouter(5, 250))
+    assert cost.call_count == 5
+    assert cost.total_tokens == 250
+    assert _BranchCost(None, None).call_count == 0
