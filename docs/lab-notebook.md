@@ -12,6 +12,66 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: the VLM gate passes, and it was wrong three times first
+
+- Question: which small VLM captions the catalogue, and is a caption index worth building at
+  all? The second half can kill the item, which is why it was run before anything was built.
+- Setup (models, data, seed, commit): `experiments/vlm_caption_choice.py`, 60 catalogue images,
+  `minicpm-v:latest` (5.5 GB) and `llava-phi3:latest` (2.9 GB), both already on disk so nothing
+  was downloaded. `llama3.2-vision:11b` deliberately excluded: it plays the simulated shopper
+  (D28), and a caption index written by the model that later shops against it is a
+  contamination nobody could unpick. Bars fixed in the docstring before the first run: 6
+  s/image, 20% invention, 50% grounding floor. Numbers from the commit that adds this entry.
+- Result (numbers):
+  - **Final verdict: `minicpm-v` clears every bar.** p50 **1.08 s/image**, so 5k captions in
+    **1.5 h** rather than the 5.6 h the plan assumed; **56% grounded** against the 50% floor;
+    **7% invention** against the 20% bar. `llava-phi3` also clears at 1.29 s, 50% and 10%.
+  - **The verdict moved four times, and three of those were the instrument.**
+
+    | run | verdict | stated reason | what was actually wrong |
+    |---|---|---|---|
+    | 1 (n=20) | drop | grounding 22% | substring matching |
+    | 2 (n=20) | pass | invention exactly 20% | sample cannot resolve the bar |
+    | 3 (n=60) | drop | invention 23% and 25% | catalogue treated as exhaustive |
+    | 4 (n=60) | **pass** | grounded 56%, invents 7% | |
+
+  - **Fault 1, grounding, 22% to 60%.** The scorer compared raw substrings. The catalogue
+    writes `Boots`, `Knee High`, `Pull-on`; captions write "boot", "knee-high", "pull tab". So
+    *"A beige knee-high leather boot with a pull tab closure"*, which names all four attributes
+    correctly, scored **25%**, and run 1 concluded *the captions are not describing these
+    shoes*. That reason is false; they describe them at 56%. **Same class as the contraction
+    bug (D21)** and the same tell: both candidates failed identically, within one point.
+  - **Fault 2, the prompt asked for different things than the scorer checked.** It requested
+    colour and the heel, neither scored, and never requested how high the shoe sits, which is
+    `sub_category` and a quarter of the score. Models were penalised for omitting a fact the
+    prompt told them not to state.
+  - **Fault 3, invention assumed the catalogue lists every true attribute.** It does not:
+    `closure` is multi-valued on **140 of 158** distinct strings, and "Ankle Strap" sits beside
+    "Buckle" on **1,106 of the 1,428** items that carry it. Of 30 flagged events, **17 were
+    `closure`=ankle strap and 3 were `material`=patent leather, all compatible with the
+    recorded value**; only 10 were contradictions. Exclusivity is now computed from
+    co-occurrence in the catalogue rather than asserted: "knee high" and "ankle" co-occur **0**
+    times, so that one stands.
+  - **The excluded false positives are the best argument for the feature.** Those 20 captions
+    named attributes that are true of the shoe and **missing from its catalogue row**, which is
+    exactly the describable detail enrichment was proposed to capture. The detector was
+    reporting the feature working as evidence it was broken.
+  - **The one surviving failure mode is narrow and clean**: every remaining invention is
+    `sub_category`, all 10 of them "knee high", as in "Type: Loafer Height: Knee-high". A shoe
+    has one height, the catalogue records it, and these models guess it.
+  - **The bars never moved.** 6 s, 20% and 50% are exactly as written before run 1. Eleven
+    tests now pin the scorer in both directions, including one asserting a caption that says
+    "suede" where the catalogue says `Leather` still scores 0.75 and one that keeps the old
+    invention behaviour visible.
+- What it means / next step: the gate passed and **the owner deferred the build anyway**
+  (D55), on D49's ground: the measured bottleneck is tool *selection*, not retrieval, so a
+  second index improves something that is not currently losing. Nothing in the enrichment
+  pipeline is built. Two things to carry. **A gate that flips between n=20 and n=60 was never
+  decided at n=20**: run 2 passed with invention at exactly 20.0% against a "more than 20%"
+  bar, one caption from failing. And the running score stands at **twelve apparatus faults
+  against one product bug**, with this experiment contributing three of its own before it could
+  report anything.
+
 ## 2026-11-27: D24 replicates on recorded audio, and the M3 checklist item was already stale
 
 - Question: M3 carried a stretch item to "confirm D21's STT checkpoint on recorded audio".

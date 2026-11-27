@@ -76,14 +76,64 @@ LATENCY_BAR_S = 6.0
 INVENTION_BAR = 0.20
 GROUNDING_FLOOR = 0.50
 
+#: Diagnostic only: every (slot, value) the invention check fired on.
+INVENTED_BY_SLOT: list[tuple[str, str]] = []
+
+#: Diagnostic only: extra values a caption named that the catalogue permits.
+COMPATIBLE_EXTRAS: list[tuple[str, str]] = []
+
 PROMPT = (
     "Describe this shoe in one sentence for a shopping catalogue. "
-    "Name only what you can see: the type of shoe, its colour, its material, "
-    "how it fastens, and the heel. Do not guess a brand. Do not invent details."
+    "Name only what you can see: the type of shoe, how high it comes on the "
+    "foot or leg, its material, and how it fastens. "
+    "Do not guess a brand. Do not invent details."
 )
 
 #: Slots the caption is checked against, and the catalogue column each reads.
+#: **The prompt must ask for exactly these.** The first version of this file
+#: asked for colour and the heel, which are not scored, and did not ask how
+#: high the shoe sits, which is `sub_category` and is a quarter of the score.
+#: Models were penalised for omitting a fact they were told not to state.
 CHECKED = ("category", "sub_category", "material", "closure")
+
+#: Catalogue values are title-case, plural and spaced ("Boots", "Knee High",
+#: "Pull-on"); captions are lower-case, singular and hyphenated ("boot",
+#: "knee-high", "pull tab"). Raw substring matching therefore scored a caption
+#: that named all four attributes correctly at 25%, which is the same class of
+#: fault as the contraction bug that made flawless transcripts look broken
+#: (D21). Matching normalises surface form on both sides and then accepts a
+#: short, explicit synonym list. Nothing here loosens a kill criterion: the
+#: 6 s, 20% and 50% bars are untouched.
+SYNONYMS: dict[str, dict[str, set[str]]] = {
+    "category": {
+        "boots": {"boot", "bootie", "ankle boot", "work boot", "hiking boot"},
+        "shoes": {
+            "shoe", "sneaker", "trainer", "loafer", "flat", "oxford", "pump",
+            "moccasin", "boat shoe", "clog", "mary jane", "ballet flat",
+        },
+        "sandals": {"sandal", "flip flop", "thong sandal", "slide"},
+        "slippers": {"slipper", "house shoe"},
+    },
+    "closure": {
+        "lace up": {"lace", "laced", "lace up closure", "shoelace"},
+        "pull-on": {"pull on", "pull tab", "pull loop", "slip on", "pull strap"},
+        "hook and loop": {"velcro", "hook and loop strap"},
+        "elastic gore": {"elastic", "elastic panel", "gore", "stretch panel"},
+        "zipper": {"zip", "side zip", "zip closure"},
+        "buckle": {"buckled", "buckle strap"},
+    },
+    "sub_category": {
+        "knee high": {"knee length", "tall boot"},
+        "mid-calf": {"mid calf", "calf height", "calf length"},
+        "over the knee": {"thigh high", "above the knee"},
+        "ankle": {"ankle height", "ankle length"},
+    },
+    "material": {
+        "patent leather": {"patent"},
+        "full-grain leather": {"full grain leather"},
+        "synthetic": {"synthetic leather", "man made", "faux leather"},
+    },
+}
 
 
 @dataclass
@@ -152,7 +202,80 @@ def caption(model: str, image: Path, host: str, timeout_s: float = 180.0) -> tup
     return " ".join(str(body.get("response", "")).split()), time.perf_counter() - started
 
 
-def score_caption(text: str, row: dict, vocabulary: dict[str, set[str]]) -> tuple[float, bool]:
+def _tokens(text: str) -> list[str]:
+    """Surface form removed: lower-case, hyphens and slashes to spaces, singular.
+
+    Catalogue values and caption prose disagree on all three of those, and the
+    disagreement is not evidence about the model.
+    """
+    flat = text.casefold().replace("-", " ").replace("/", " ")
+    flat = "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in flat)
+    out = []
+    for word in flat.split():
+        if len(word) > 3 and word.endswith("ies"):
+            out.append(word[:-3] + "y")
+        elif len(word) > 3 and word.endswith("es") and word[-3] in "sxzh":
+            out.append(word[:-2])
+        elif len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+            out.append(word[:-1])
+        else:
+            out.append(word)
+    return out
+
+
+def _states(haystack: list[str], phrase: str) -> bool:
+    """Does the caption contain this phrase as a whole token sequence?
+
+    Token containment rather than substring, so "flat" does not match inside
+    "flatten" and "zip" does not match inside "zipper" by accident.
+    """
+    needle = _tokens(phrase)
+    if not needle:
+        return False
+    span = len(needle)
+    return any(haystack[i : i + span] == needle for i in range(len(haystack) - span + 1))
+
+
+def _accepted(slot: str, value: str) -> set[str]:
+    """Every phrase that counts as stating this catalogue value."""
+    return {value} | SYNONYMS.get(slot, {}).get(value.casefold(), set())
+
+
+def build_compatibility(config) -> dict[str, dict[str, set[str]]]:  # noqa: ANN001
+    """Which values co-occur on a real item, and therefore do not contradict.
+
+    **The catalogue is not an exhaustive list of a shoe's attributes.** Its
+    `closure` column is multi-valued on 140 of 158 distinct strings, and
+    "Ankle Strap" appears alongside "Buckle" on 1,106 of the 1,428 items that
+    carry it. So a caption calling a buckled sandal an "ankle strap sandal" is
+    naming a second true feature, not contradicting the first, and counting it
+    as invention scores the catalogue's gaps as the model's errors. It was 17
+    of the 30 flagged events.
+
+    Exclusivity is therefore read off the data rather than asserted by hand: if
+    two values are ever recorded together, they are compatible. "Knee High" and
+    "Ankle" co-occur zero times, so claiming knee-high of an ankle boot stays
+    an invention, which is what the check is for.
+    """
+    out: dict[str, dict[str, set[str]]] = {slot: {} for slot in CHECKED}
+    with open_catalogue(config.paths.db_path, read_only=True) as connection:
+        for slot in CHECKED:
+            rows = connection.execute(f"SELECT {slot} FROM items WHERE {slot} IS NOT NULL")  # noqa: S608
+            for (raw,) in rows:
+                values = {v.casefold() for v in split_values(raw) if v}
+                if len(values) < 2:
+                    continue
+                for value in values:
+                    out[slot].setdefault(value, set()).update(values - {value})
+    return out
+
+
+def score_caption(
+    text: str,
+    row: dict,
+    vocabulary: dict[str, set[str]],
+    compatible: dict[str, dict[str, set[str]]] | None = None,
+) -> tuple[float, bool]:
     """How much of the row the caption got right, and whether it invented.
 
     *Grounded* counts the row's own values that appear in the caption, so it
@@ -160,22 +283,36 @@ def score_caption(text: str, row: dict, vocabulary: dict[str, set[str]]) -> tupl
     caption asserts a value from the same slot's vocabulary that this shoe does
     not have -- "suede" on a leather boot. Only values in the catalogue's own
     vocabulary are checked, because there is no ground truth for "elegant".
+
+    Matching is on normalised token sequences with an explicit synonym list,
+    because the catalogue writes "Boots", "Knee High" and "Pull-on" where a
+    caption writes "boot", "knee-high" and "pull tab". Raw substring matching
+    scored a caption that named all four attributes correctly at 25%.
     """
-    lowered = text.casefold()
+    tokens = _tokens(text)
     hits = total = 0
     invented = False
     for slot in CHECKED:
-        actual = {v.casefold() for v in split_values(row.get(slot) or "")}
+        actual = {v for v in split_values(row.get(slot) or "") if v}
         if not actual:
             continue
         total += 1
-        if any(value and value in lowered for value in actual):
+        if any(_states(tokens, phrase) for value in actual for phrase in _accepted(slot, value)):
             hits += 1
-        for value in vocabulary[slot] - actual:
+        actual_folded = {v.casefold() for v in actual}
+        slot_compat = (compatible or {}).get(slot, {})
+        for value in vocabulary[slot] - actual_folded:
             # Multi-word values only: single words like "flat" collide with
             # ordinary prose and would report invention that is not there.
-            if " " in value and value in lowered:
-                invented = True
+            if " " not in value or not _states(tokens, value):
+                continue
+            # Not a contradiction if this value is ever recorded alongside one
+            # the shoe actually has: the catalogue lists features, not alternatives.
+            if slot_compat.get(value, set()) & actual_folded:
+                COMPATIBLE_EXTRAS.append((slot, value))
+                continue
+            invented = True
+            INVENTED_BY_SLOT.append((slot, value))
     return (hits / total if total else 0.0), invented
 
 
@@ -201,6 +338,7 @@ def main() -> int:
     image_root = config.paths.raw_dir / "utzap50k" / "extracted" / "ut-zap50k-images-square"
     rows = sample_items(config, args.images)
     vocabulary = build_vocabulary(config)
+    compatible = build_compatibility(config)
     print(f"{len(rows)} shoes, {len(args.models.split(','))} candidates, prompt fixed\n")
 
     results: list[Scored] = []
@@ -216,7 +354,7 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 - a missing model is a result
                 print(f"    unavailable: {exc}")
                 break
-            grounded, invented = score_caption(text, row, vocabulary)
+            grounded, invented = score_caption(text, row, vocabulary, compatible)
             scored.latencies.append(elapsed)
             scored.grounded.append(grounded)
             scored.invented.append(invented)
@@ -240,6 +378,27 @@ def main() -> int:
             f"  {scored.model:<20} p50 {scored.p50:5.2f}s  (5k = {hours:4.1f} h)"
             f"  grounded {scored.grounding:4.0%}  invents {scored.invention:4.0%}  -> {verdict}"
         )
+
+    if INVENTED_BY_SLOT:
+        counts: dict[tuple[str, str], int] = {}
+        for pair in INVENTED_BY_SLOT:
+            counts[pair] = counts.get(pair, 0) + 1
+        by_slot: dict[str, int] = {}
+        for (slot, _value), n in counts.items():
+            by_slot[slot] = by_slot.get(slot, 0) + n
+        print("\n  what gets invented, across both candidates:")
+        for slot, n in sorted(by_slot.items(), key=lambda x: -x[1]):
+            print(f"    {slot:14s} {n:4d}")
+        for (slot, value), n in sorted(counts.items(), key=lambda x: -x[1])[:8]:
+            print(f"      {n:4d}  {slot}={value}")
+
+    if COMPATIBLE_EXTRAS:
+        extras: dict[tuple[str, str], int] = {}
+        for pair in COMPATIBLE_EXTRAS:
+            extras[pair] = extras.get(pair, 0) + 1
+        print("\n  extra true features the catalogue does not list (not invention):")
+        for (slot, value), n in sorted(extras.items(), key=lambda x: -x[1])[:8]:
+            print(f"      {n:4d}  {slot}={value}")
 
     alive = [s for s in results if not s.disqualified()]
     if not alive:

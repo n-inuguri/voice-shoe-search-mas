@@ -21,10 +21,10 @@ Read these before doing anything: `docs/architecture/architecture.md`, `docs/dec
 
 ## Architecture in brief
 
-- Offline: ingest UT Zappos50K, embed images (Marqo-FashionCLIP and an OpenCLIP baseline), enrich a ~5k subset with a small open VLM, build FAISS indexes and a SQLite attribute store.
+- Offline: ingest UT Zappos50K, embed images (Marqo-FashionCLIP and an OpenCLIP baseline), build FAISS indexes and a SQLite attribute store. **VLM enrichment of a ~5k subset is specified but not built**: it was gated 2026-11-27, passed, and deferred by the owner (D55).
 - Online turn: push-to-talk, faster-whisper, an architecture (V0 to V4) behind one streaming interface, shared retrieval tools, TTS, results grid.
-- Variants: V0 conventional pipeline, V1 single agent with tools, V2 talker-reasoner, V3 specialist team, V4 hybrid router.
-- Retrieval strategies for spoken feedback: S1 embedding composition, S2 LLM rewrite, S3 Rocchio-style relevance feedback. Fuse image and caption indexes by reciprocal rank.
+- Variants: V0 conventional pipeline, V1 single agent with tools, V2 talker-reasoner, V3 specialist team, V4 a V0/V1 router (D43 re-aimed it; the hybrid over V2 and V3 was dropped when D40's gate failed).
+- Retrieval strategies for spoken feedback: S1 embedding composition, S2 LLM rewrite, S3 Rocchio-style relevance feedback. **Reciprocal-rank fusion of the image and caption indexes is specified in D5 and exists nowhere in the repo**, since its only purpose was fusing in the caption index that enrichment would have built.
 - Evaluation: a simulated shopper (a different model family from the system's LLM) pursues a hidden target shoe. Metrics: success@k, turns, latency p50 and p95, calls and tokens, false attribute claims, word error rate.
 
 ## Working rules
@@ -148,7 +148,9 @@ Must:
       the re-banding and the V0 negation defect)
 
 Stretch:
-- [ ] VLM enrichment as an overnight job on a ~5k subset
+- [ ] VLM enrichment as an overnight job on a ~5k subset (unstarted in M2, carried to M3, and
+      **gated in M3 on 2026-11-27 then deferred by the owner**: the gate passed, nothing is
+      built, see D55)
 - [x] Retrieval strategy S2 (LLM rewrite), the comparison S1 now has a number to beat
       (done 2026-11-26: `src/shoesearch/retrieval/rewrite.py`, reachable as `search_rewritten`.
       Beats S1 on cons@10 by +0.026 [+0.002, +0.050] held out, at ~485x the cost; both stay
@@ -168,10 +170,49 @@ Stretch:
       retrieval strategy is built until an agent can be shown to choose the right one (D48))
 
 
-## Current milestone: M3, due Fri 2026-12-04
+## Previous milestone: M3, why the agents choose badly, complete 2026-11-27 (due Fri 2026-12-04)
 
-Why the agents choose badly, and the hosting decision. V2 and V3 already pass the shared
-harness, so M3 is no longer about building variants: D43 and D48 changed what is left.
+**All four must-haves and all three stretch items closed, a week early, at zero cloud spend.**
+Decisions D49 to D55.
+
+Why the agents choose badly, and the hosting decision. V2 and V3 already passed the shared
+harness, so M3 was never about building variants: D43 and D48 changed what was left.
+
+Four things M3 established, in the order they matter:
+
+1. **A router over V0 and V1 holds the single agent's accuracy at about half its cost, and it
+   is the project's only positive architecture result.** V4 ties V1 at every k and on both
+   metrics while beating V0 20-3 at k=1 (p=0.0005), for 45% fewer model calls and 47% less
+   mean turn latency. **The reason is the finding, not the result**: the router predicts V0's
+   *measured* failure mode (a byte-identical page on 55.5% of turns, D50) rather than guessing
+   at difficulty, so the classifier is a vocabulary lookup costing 0.92 ms across 438 turns.
+   The win is a dividend of the failure labelling (D54).
+2. **The tool-selection deficit is presentation, not capability.** A stateless probe reproduces
+   the session run's distribution to 8.3% against 8.4%, and moving one line up the menu takes
+   `search_relevance` from 20.0% to 66.7% of refinement picks. The floor is 85.7% to 92.9%, so
+   `qwen3:8b` can make the call and M2's architecture results stand as results about
+   architecture (D49).
+3. **The ceiling lifts with a metric rather than a harder split, and retroactively.** The
+   diagnosis was worse than "too easy": `satisfied@5` saturates *and* `success@k` floors, so
+   the two metrics bracket the useful range without covering it. Best-turn constraint precision
+   sits between them, is computed from runs already on disk, and changed no verdict (D52).
+4. **The instrument is still wrong far more often than the system.** M3 added five apparatus
+   faults to M2's eleven: three wrong MAST detectors, three citation errors where a figure was
+   right at its source and wrong where it was quoted (D53), a milestone checklist that asserted
+   a decision superseded four days earlier, and three separate defects inside one gate (D55).
+   Running total: **twelve against one genuine product bug.**
+
+Carried into M4 from M3:
+- **D12, the Azure hosting option**, deferred by the owner 2026-11-27 with the groundwork done.
+- **VLM enrichment**: gated and passed, then deferred by the owner. Nothing built (D55).
+- **H5's hypothesis stays unanswerable as written**, because V2 and V3 speak once per turn
+  before retrieval, so they never describe results and a critic has no claim to catch (D50).
+- **D49 stays Proposed**: nothing shows the better tool distribution *scores* better, and the
+  prompt nudge sends 36 of 45 refinements to the ~485x-cost tool. A session run decides it.
+- Reciprocal-rank fusion is specified in D5 and the architecture and **exists nowhere in the
+  repo**. It had one purpose, fusing the image and caption indexes, and enrichment is deferred.
+
+### M3's checklist, as it was delivered
 
 Must:
 - [x] Failure labelling against the MAST taxonomy (done 2026-11-27: `eval/failure_labels.py`,
@@ -212,10 +253,24 @@ Must:
       model, so managed endpoints would demo a different system from the one measured. A T4
       VM (~0.53 USD/hour) runs the real models for ~5 USD of demo use. Either way the Azure
       demo cannot be a latency demo, since a T4 is not this machine's Metal
-- [ ] Lab-notebook entries as results land
+- [x] Lab-notebook entries as results land (done: entries dated 2026-11-27 cover the tool-choice
+      probe, the MAST labelling, the retroactive ceiling lift, the doc verification and its three
+      citation errors, V4's result, the D24 replication, and the VLM gate with its three scorer
+      faults)
 
 Stretch:
-- [ ] VLM enrichment as an overnight job on a ~5k subset (carried from M2)
+- [x] VLM enrichment as an overnight job on a ~5k subset (carried from M2) (**gated 2026-11-27,
+      then deferred by the owner. Nothing is built.** `experiments/vlm_caption_choice.py` over 60
+      images: `minicpm-v` clears every bar fixed in advance, at **1.08 s/image (5k in 1.5 h, not
+      the 5.6 h assumed), 56% grounded against a 50% floor and 7% invention against a 20% bar**.
+      So the item is not killed on capability; the owner parked it on D49's ground, that the
+      measured bottleneck is tool *selection* and a second index improves something that is not
+      currently losing. **The gate was wrong three times before it could report**: grounding used
+      raw substring matching, so a caption naming all four attributes correctly scored 25% and the
+      first verdict blamed the models; the prompt asked for colour and heel, which are unscored,
+      and never for the height, which is a quarter of the score; and invention treated the
+      catalogue as exhaustive when `closure` is multi-valued on 140 of 158 strings, making 20 of
+      30 flagged events true features the rows omit. The three bars never moved. D55)
 - [x] Confirm D21's STT checkpoint on recorded audio (**this item was already stale when M3
       opened**: recorded audio settled it in M2 as D24, Agreed 2026-11-23. Re-run 2026-11-27
       on the 43 takes as an independent replication, and it reproduces D24 exactly:
@@ -233,8 +288,38 @@ Stretch:
       separated** against 8-0 on satisfied@5. It changed no verdict: D43 still holds, now on
       a metric that could have shown otherwise. D52)
 
-**Blog 2** is an M3 deliverable. Blog 1 shipped with M2.
+**Blog 2** was an M3 deliverable and is written: `docs/blog/what-happened-when-i-measured-multi-agent.md`,
+seven sections plus a closing. Blog 1 shipped with M2.
 
 Out of scope for M3: a second agent framework, any always-on cloud resource.
+
+## Current milestone: M4, results and write-up, due Fri 2026-12-11
+
+Per `docs/plan.md`. The variants are built and measured, so M4 is analysis, the hosting
+decision M3 deferred, and the technical report.
+
+Must:
+- [ ] Full evaluation runs as overnight batches, beyond the 20-target dev split
+- [ ] Analysis with confidence intervals; tables and charts for H1 to H6
+- [ ] **Decision gate: D12, the Azure hosting option**, deferred from M3. The fact that
+      decides most of it is already established: `qwen3:8b` is **not** available as a
+      serverless pay-per-token model, so managed endpoints would demo a different system
+      from the one measured. A T4 VM (~0.53 USD/hour) runs the real models for ~5 USD of
+      demo use, and either way the Azure demo cannot be a latency demo, since a T4 is not
+      this machine's Metal. Spend stays 0 of the 100 USD cap until this is decided
+- [ ] Technical report outline and first draft
+- [ ] Lab-notebook entries as results land
+
+Stretch:
+- [ ] Hosted reference run against a frontier model, inside a 30 USD sub-cap
+- [ ] Settle D49 with a session run: does the better tool distribution actually score better?
+- [ ] A held-out split or near-duplicate subset, which would let D40's gate be re-run and
+      make V3's k=5 advantage measurable
+
+Out of scope for M4 unless a result demands it: VLM enrichment (gated and deferred, D55),
+a second agent framework, any always-on cloud resource.
+
+If behind schedule, the cut order is in `docs/plan.md` ("Effort check"). The technical report
+may slip past Blog 2; the lab notebook and results tables keep it cheap to finish later.
 
 If behind schedule, the cut order is in `docs/plan.md` ("Effort check"). Never cut: V0, V1, one multi-agent variant, the eval harness and the lab notebook.
