@@ -208,3 +208,17 @@ def test_an_item_with_no_catalogue_row_is_skipped_not_disliked() -> None:
     liked, disliked = label_shown(["zip", "ghost"], ROWS, {"closure": "Zipper"})
     assert liked == ["zip"]
     assert disliked == []
+
+
+def test_a_bare_string_is_refused_rather_than_iterated_as_letters() -> None:
+    """``satisfies(row, "gender", "Women")`` used to compare the *letters* of
+    the word against the slot and quietly return False for everything. The
+    MAST labeller was written against this signature and did exactly that:
+    a whole run of labels read as total failure with no error anywhere. The
+    shipped caller wraps correctly, so nothing in the product was affected.
+    """
+    from shoesearch.retrieval.rocchio import satisfies
+
+    assert satisfies({"gender": "Women"}, "gender", ["Women"]) is True
+    with pytest.raises(TypeError, match="not the string"):
+        satisfies({"gender": "Women"}, "gender", "Women")

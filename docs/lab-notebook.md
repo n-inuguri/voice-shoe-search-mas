@@ -12,6 +12,71 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: MAST labelling — the largest failure mode belongs to the baseline, and H5 is unanswerable as posed
+
+- Question: the architecture doc has said since M1 that failed sessions get labelled with a
+  taxonomy adapted from MAST (Multi-Agent System Failure Taxonomy, Cemri et al.,
+  arXiv:2503.13657 — 14 modes in 3 categories, kappa 0.88). Nothing had done it. Also open
+  since M1: **H5**, the false-attribute-claim rate, a metric the architecture doc lists and
+  nothing has ever measured.
+- Setup: `eval/failure_labels.py`, deterministic rule detectors over recorded runs plus the
+  attribute store — no model calls, so it is free, reproducible and unit-testable. 240
+  sessions, 1,732 turns: V0 and V1 from `pilot-dev-negation-fixed.json` (the shipped
+  two-tool configuration) and V2, V3 from `reval-v2/v3.json` (four-tool parity, D42).
+  22 tests in `tests/test_failure_labels.py`.
+- Result (numbers), per 100 turns:
+
+  | mode | V0 | V1 | V2 | V3 |
+  |---|---|---|---|---|
+  | FM-1.1 disobey task specification | 29.0 | 27.8 | 29.9 | 30.1 |
+  | FM-1.2 disobey role specification | 0.0 | 0.0 | 0.0 | 0.0 |
+  | FM-1.3 step repetition | **55.5** | 7.1 | 8.2 | 3.3 |
+  | FM-1.4 loss of conversation history | 37.6 | 43.0 | 41.8 | 45.9 |
+  | FM-1.5 unaware of termination | 9.7 | 10.5 | 9.8 | 10.9 |
+  | FM-2.2 fail to ask for clarification | 2.3 | 0.5 | 1.2 | 0.9 |
+  | FM-2.3 task derailment | 0.0 | 0.0 | 0.0 | 0.4 |
+  | FM-2.6 reasoning-action mismatch (**H5**) | 4.6 | 1.9 | n/a | n/a |
+  | FM-3.1 premature termination | 0.9 | 0.2 | 0.2 | 0.7 |
+
+  - **The single largest label in the project belongs to the conventional pipeline, not to
+    any agent: V0 shows a byte-identical page on 55.5% of its turns**, against 7.1% for V1
+    and 3.3% for V3. The demo script has been showing this as an anecdote — say "something
+    a bit dressier" and the same ten shoes come back — since M2. It is not an anecdote. It
+    is more than half of every V0 conversation.
+  - **H5 is measured for the first time: V0 4.6%, V1 1.9%.** Dominated by one claim,
+    "full-grain leather", which the catalogue distinguishes from plain Leather and the
+    models do not.
+  - **H5's hypothesis cannot be tested as posed.** It reads "a critic reduces the rate of
+    false attribute claims", and the only variant with a critic is V3. But V2 and V3 speak
+    exactly once per turn and that once is *before* retrieval — the talker is handed no
+    results on purpose, precisely so it cannot invent any. **Neither ever tells the shopper
+    what was found.** There is no claim about the page for a critic to catch, so the metric
+    does not apply to the two variants the hypothesis is about.
+  - That also reframes **D43(b)**. V2's case was a 335 ms head start to first speech. The
+    head start is real, but what arrives in it is a restatement of the request, not a
+    description of results — V2 restates on 16.4% of turns, V3 on 14.3%, V0 and V1 on 0.0%
+    and 1.9%. It is not a faster description; it is a different and emptier sentence.
+  - **Five of the fourteen modes are not detectable here, and are printed as such.** Three
+    need inter-agent messages the run files do not record; FM-3.2 is a property of the
+    design rather than of a session (only V3 has a verification role at all); FM-3.3 needs
+    the critic's per-turn verdict, which is not recorded. Six more are marked n/a for V0
+    and V1, which have no second agent to misread. Printing 0.0% for "ignored other
+    agent's input" against a keyword pipeline would read as a clean bill of health for
+    something that cannot happen.
+- What it means / next step: **three drafts of these detectors were wrong before any number
+  was reported, and all three failed the same way — they labelled prompted behaviour as
+  failure.** A first-person opening scored FM-1.2 at 99.8% until I read the talker prompt,
+  which *tells* it to say what it is about to look for. Exact value matching scored H5 at
+  43.5% until I read the flagged lines and found "athletic shoes" called false against a
+  page of *Sneakers and Athletic Shoes*. Near-verbatim restatement scored FM-1.2 at 16.4%
+  until the V2 docstring turned out to specify restatement. Each was caught by reading raw
+  output rather than the aggregate, which is the eleven faults' lesson arriving on schedule
+  — and the detectors now carry tests whose job is to assert that something is **not** a
+  failure. Recorded as D50. A separate near-miss: `satisfies()` accepted a bare string and
+  iterated it as letters, so every label read as total failure with no error anywhere; the
+  shipped caller wraps correctly so nothing in the product was affected, and the function
+  now raises.
+
 ## 2026-11-27: the agents can choose; they were never asked to. Tool selection is presentation, not capability
 
 - Question: D48 left three candidates for why no agent picks `search_relevance` -- the menu,

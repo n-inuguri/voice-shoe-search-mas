@@ -170,9 +170,14 @@ Why the agents choose badly, and the hosting decision. V2 and V3 already pass th
 harness, so M3 is no longer about building variants — D43 and D48 changed what is left.
 
 Must:
-- [ ] Failure labelling against the MAST taxonomy, on the runs already recorded. D48 gives the
-      first clean quantitative handle on a failure *mode* rather than an outcome; this turns
-      that into counts per category
+- [x] Failure labelling against the MAST taxonomy (done 2026-11-27: `eval/failure_labels.py`,
+      deterministic rule detectors over 240 sessions and 1,732 turns, 22 tests. **The largest
+      failure mode in the project belongs to V0**: a byte-identical page on 55.5% of turns,
+      against V1's 7.1% and V3's 3.3%. **H5 measured at last** -- false attribute claims on
+      4.6% of V0 turns and 1.9% of V1's -- and **its hypothesis is unanswerable as written**,
+      because V2 and V3 speak once per turn, before retrieval, so they never describe results
+      and a critic has no claim to catch. Five modes are undetectable from a run file and
+      print as such. D50)
 - [ ] V4 as a V0/V1 router (D43), with the routing decision traced and its classifier's errors
       measured separately from the branches' latency
 - [x] Settle the tool-selection question D48 opens (done 2026-11-27:

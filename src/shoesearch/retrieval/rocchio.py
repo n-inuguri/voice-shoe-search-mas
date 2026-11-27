@@ -86,7 +86,18 @@ def satisfies(row: Mapping[str, object] | None, slot: str, wanted: Sequence[str]
 
     An empty ``wanted`` is satisfied by anything, which keeps "the parse
     found nothing for this slot" from silently rejecting the catalogue.
+
+    A bare ``str`` is refused rather than iterated. It is a ``Sequence[str]``
+    to Python, so ``satisfies(row, "gender", "Women")`` would compare the
+    *letters* of the word against the slot's values and quietly return False
+    for everything -- a whole run of labels reading as total failure with no
+    error anywhere. The MAST labeller was written against this signature and
+    did exactly that; the shipped caller wraps correctly, so nothing in the
+    product was affected, but a footgun that only the author's own care
+    defuses is worth removing.
     """
+    if isinstance(wanted, str):
+        raise TypeError(f"wanted must be a sequence of values, not the string {wanted!r}")
     want = {str(v).casefold() for v in wanted if str(v).strip()}
     if not want:
         return True
