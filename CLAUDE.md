@@ -81,7 +81,7 @@ Four things M2 established, in the order they matter:
 4. **The ceiling binds.** Easy and medium satisfied@5 are pinned at 1.000, so a k=5 win is not
    measurable on the dev split even if real. Say *not measurable here*, never *not real*.
 
-**Eleven apparatus faults** were found in M2 — ten in the measurement, one (D44) in the product
+**Eleven apparatus faults** were found in M2: ten in the measurement, one (D44) in the product
 while the measurement stayed right. The instrument has been wrong more often than the system.
 Two of the eleven are worth carrying as rules: a control that cannot fail is not a control
 (the vacuous V1/V2 tie), and a metric can be perfectly implemented and simply not about your
@@ -103,7 +103,7 @@ Must:
 - [x] Confirm or drop D13 in a half-day spike before building on it (done 2026-11-19:
       **confirmed**. langgraph 1.2.23, MIT, 32 MB over 34 permissive packages; overhead
       +0.80 ms per turn, 0.010% of the 8 s budget; the router chokepoint holds. The spike
-      also found the M1 tracer is wrong under fan-out — 1 of 4 spans parented — recorded
+      also found the M1 tracer is wrong under fan-out, with 1 of 4 spans parented, recorded
       as D20, to land before V2)
 - [x] faster-whisper STT and an open TTS voice (done 2026-11-19: `src/shoesearch/speech/`,
       `medium.en` on Metal 427 ms p50 and Kokoro at realtime factor 0.09, both behind
@@ -123,15 +123,15 @@ Must:
 - [x] LLM shopper simulator v1, a different model family from the system's own (D8), behind the
       existing `Shopper` protocol (done 2026-11-20: `LLMShopper`, `llama3.2-vision:11b`,
       D28. `--shopper llm` and `--agent-backend ollama` on the harness, so both halves of
-      a V0-versus-V1 comparison can be real at once. It says things a slot table cannot —
-      "a bit of a block heel" — and its own spend is kept out of the architecture's. The
+      a V0-versus-V1 comparison can be real at once. It says things a slot table cannot,
+      such as "a bit of a block heel", and its own spend is kept out of the architecture's. The
       first run charged the shopper's thinking to V0 as 8.8 s of orchestration overhead;
       `eval.apparatus` spans fix it, the same way startup spans were already fixed)
 - [x] Pilot on the 20 dev targets; per-turn latency baselines with p50 and p95
       (done 2026-11-20, re-run on the corrected split, then again on a baseline that
       understands negation (D31): 120 sessions, 855 turns,
-      `eval/runs/pilot-dev-negation-fixed.json`. **V1 beats V0 on satisfied@5 — 0.833
-      [0.733, 0.917] against 0.967 [0.917, 1.000], and 8 paired wins to 0** — and
+      `eval/runs/pilot-dev-negation-fixed.json`. **V1 beats V0 on satisfied@5, 0.833
+      [0.733, 0.917] against 0.967 [0.917, 1.000], and 8 paired wins to 0**, and
       costs ~100x in latency, 24.5 ms against 2,662 ms to first event. **H4's shape
       depends on k**: at k=5 the agent helps most where satisfying shoes are scarce,
       at k=1 it barely helps there at all. The first pilot exposed three faults, all in
@@ -150,24 +150,24 @@ Stretch:
       Beats S1 on cons@10 by +0.026 [+0.002, +0.050] held out, at ~485x the cost; both stay
       (D41). The larger finding is negative: a prompt fix that demonstrably stopped the model
       *adding* instead of replacing did not move the metric, because a dense vector has no
-      syntax for "without" — the same wall V0 hit at the slot layer (D31).
+      syntax for "without", the same wall V0 hit at the slot layer (D31).
       Then used in the re-validation under tool parity (D42), which **failed D40's gate**:
       no variant beats V1 at p < 0.05, so **V4 is a V0/V1 router** (D43))
 - [x] Retrieval strategy S3 (Rocchio relevance feedback), built and measured in sessions
       (done 2026-11-26: `src/shoesearch/retrieval/rocchio.py`, reachable as `search_relevance`.
-      Best strategy offline — cons@10 0.157 held out against S2's 0.141 and S1's 0.115, at
+      Best strategy offline, with cons@10 0.157 held out against S2's 0.141 and S1's 0.115, at
       ~350x less cost than S2, and the only one that can express absence (D45, D46). The
       sharp negation rule won on dev and lost on held out, so it is built and off (D47).
       **In sessions it changes nothing, because nothing picks it**: 8 of 430 turns for
       V1-full, **0 of 431 for V3**, which had it on its menu throughout. The bottleneck is
-      tool *selection*, not tool quality — D43(a) from the other side — so no further
+      tool *selection*, not tool quality, D43(a) from the other side, so no further
       retrieval strategy is built until an agent can be shown to choose the right one (D48))
 
 
 ## Current milestone: M3, due Fri 2026-12-04
 
 Why the agents choose badly, and the hosting decision. V2 and V3 already pass the shared
-harness, so M3 is no longer about building variants — D43 and D48 changed what is left.
+harness, so M3 is no longer about building variants: D43 and D48 changed what is left.
 
 Must:
 - [x] Failure labelling against the MAST taxonomy (done 2026-11-27: `eval/failure_labels.py`,
@@ -190,13 +190,13 @@ Must:
       **D49 stays Proposed**: nothing shows the better distribution *scores* better, and the
       prompt nudge sends 36 of 45 refinements to the ~485x-cost tool (D41). A session run
       decides it)
-- [x] **Decision gate: D12, the Azure hosting option** — **deferred to M4** by the owner
+- [x] **Decision gate: D12, the Azure hosting option**: **deferred to M4** by the owner
       2026-11-27, with the groundwork recorded so the M4 call is a decision and not an
       investigation. Nothing created in Azure; spend stays 0 of the 100 USD cap. The fact
       that decides most of it: `qwen3:8b` is **not** available as a serverless pay-per-token
       model, so managed endpoints would demo a different system from the one measured. A T4
       VM (~0.53 USD/hour) runs the real models for ~5 USD of demo use. Either way the Azure
-      demo cannot be a latency demo — a T4 is not this machine's Metal
+      demo cannot be a latency demo, since a T4 is not this machine's Metal
 - [ ] Lab-notebook entries as results land
 
 Stretch:

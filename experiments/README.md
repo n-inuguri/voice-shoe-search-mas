@@ -16,8 +16,8 @@ Easy to confuse, so worth stating:
 
 | | Measures | Lifetime |
 |---|---|---|
-| `eval/` | **the system** — V0 to V4, retrieval quality, success@k, latency | Permanent; re-run every milestone |
-| `experiments/` | **a build question** — a candidate dependency, our own tooling, overhead | Written once to decide something, kept only while re-running it is useful |
+| `eval/` | **the system**: V0 to V4, retrieval quality, success@k, latency | Permanent; re-run every milestone |
+| `experiments/` | **a build question**: a candidate dependency, our own tooling, overhead | Written once to decide something, kept only while re-running it is useful |
 
 A number that belongs in the technical report comes from `eval/`. A number that decides
 whether to adopt a library comes from here.
@@ -32,7 +32,7 @@ for the same reason.
 ## Conventions
 
 - **Name a file for what it measures, never for the decision or milestone that prompted
-  it.** Decision ids change — D15 was replaced by D17 — and milestones are calendar
+  it.** Decision ids change (D15 was replaced by D17) and milestones are calendar
   artifacts the code outlives. `langgraph_overhead.py`, not `d13_langgraph.py`. Cite the
   decision in the module docstring, where prose can be corrected, as the rest of the
   codebase does.
@@ -47,7 +47,7 @@ for the same reason.
   are in is how D15 went wrong.
 - **Measure the configuration the system actually runs.** The checkpoint spike scored
   accuracy with `vad_filter=False` while D21 made it mandatory. VAD trims audio before
-  the encoder sees it, so it changes transcripts, not just silence handling — and the
+  the encoder sees it, so it changes transcripts, not just silence handling, and the
   checkpoint ranking reversed once the measurement matched production. Read the settings
   from `config`, never from literals in the script.
 - **Never use the thing under test as the ground truth.** The fuzzy-matching experiment
@@ -66,10 +66,10 @@ for the same reason.
 
 | File | Question | Outcome |
 |---|---|---|
-| `langgraph_overhead.py` | What does LangGraph cost per turn, and can it hide a model call? | +0.80 ms/turn, router chokepoint intact — D13 confirmed |
-| `tracing_under_fanout.py` | Does the tracer attribute parents correctly when branches run at once? | No: 1 of 4. Per-branch tracer views fix it — D20 |
-| `whisper_model_choice.py` | Which faster-whisper checkpoint can V1 afford to listen with? | Scored on recorded speech **with VAD on, as the system runs**: `medium.en`/beam5, 533 ms p50, slot agreement 0.888 — **D24** (D21 then D23 were both measured with VAD off) |
-| `fuzzy_slot_matching.py` | Can approximate slot matching recover what the recogniser nearly heard? | **No**: +0.022 against a +0.05 bar. Found instead that nine catalogue values were unmatchable, worth 17.3% of turns — **D25** |
+| `langgraph_overhead.py` | What does LangGraph cost per turn, and can it hide a model call? | +0.80 ms/turn, router chokepoint intact, D13 confirmed |
+| `tracing_under_fanout.py` | Does the tracer attribute parents correctly when branches run at once? | No: 1 of 4. Per-branch tracer views fix it, D20 |
+| `whisper_model_choice.py` | Which faster-whisper checkpoint can V1 afford to listen with? | Scored on recorded speech **with VAD on, as the system runs**: `medium.en`/beam5, 533 ms p50, slot agreement 0.888, **D24** (D21 then D23 were both measured with VAD off) |
+| `fuzzy_slot_matching.py` | Can approximate slot matching recover what the recogniser nearly heard? | **No**: +0.022 against a +0.05 bar. Found instead that nine catalogue values were unmatchable, worth 17.3% of turns, **D25** |
 | `langgraph_parallel_emission.py` | Can a fan-out emit from one branch before the other finishes, so V2 can speak while it searches? | **Yes**: `astream` emits per node, not per superstep -- 799 ms early. Also found `StateGraph(dict)` rejects concurrent writes; disjoint `TypedDict` keys are required |
 | `record_utterances.py` | Gathers real spoken takes of the same phrases, so the checkpoint is chosen on a voice rather than on Kokoro | Done 2026-11-20, 43 takes. It overturned D21 |
 
