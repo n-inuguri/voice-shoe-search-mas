@@ -12,6 +12,53 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: the ceiling lifts retroactively — the two metrics on the record bracket the useful range
+
+- Question: four decisions now carry the same caveat — D40, D43, D48 and D49 all say a result
+  is *not measurable here* because `satisfied@5` is pinned at 1.000 on the easy and medium
+  bands. Listed as an M3 stretch item: lift the ceiling with a held-out split, a k=1-weighted
+  metric, or a near-duplicate catalogue subset. All three mean re-running everything.
+- Setup: `eval/metrics.py` gains `constraint_precision_at_k` and `best_turn_precision`;
+  `eval/precision_report.py` reports over recorded runs with a paired bootstrap (seed 17,
+  2000 resamples). V0 from `pilot-dev-negation-fixed.json`, V1/V2/V3 from `reval-v*.json`
+  under tool parity (D42). 8 tests. **No re-run, no model call.**
+- Result (numbers):
+  - **The diagnosis first, and it is worse than "the task is too easy".** `satisfied@5`
+    saturates: 0.833 to 0.967, easy and medium at 1.000, four sessions of headroom in a
+    60-session run. `success@k` — the exact target in the top k — **floors**: 0.000 at k=1
+    for every architecture, and 0.017 to 0.050 at k=5. ~125 shoes satisfy any four-attribute
+    description (M1), so the exact target is essentially never found. **The two metrics on
+    the record bracket the useful range without covering it.** One cannot go up, the other
+    cannot come off the floor.
+  - Best-turn constraint precision@5 — what *fraction* of the page satisfies every target
+    constraint, best turn of the session — sits between them with room at both ends:
+
+    | | mean [95% CI] | median | at 1.000 | at 0.000 |
+    |---|---|---|---|---|
+    | V0 | 0.437 [0.360, 0.510] | 0.400 | 4/60 | 10/60 |
+    | V1 | 0.577 [0.503, 0.647] | 0.600 | 9/60 | 6/60 |
+    | V2 | 0.597 [0.523, 0.667] | 0.600 | 11/60 | 5/60 |
+    | V3 | 0.530 [0.450, 0.603] | 0.600 | 7/60 | 4/60 |
+
+  - Paired on the same (target, seed): **V1 − V0 = +0.140 [+0.060, +0.217], 29-10,
+    separated.** V1 − V2 = −0.020 [−0.043, +0.000], 1-4. V1 − V3 = +0.047 [−0.027, +0.123],
+    20-17. V3 − V2 = −0.067 [−0.140, +0.007], 15-22.
+  - **Resolution, which is the actual gain**: V1 against V0 was 8-0 on `satisfied@5` and is
+    **29-10** here; V1 against V3 was 3-1 and is 20-17. Roughly five times the usable
+    comparisons from the same sessions.
+- What it means / next step: **the ceiling lifts without re-running anything.** The metric
+  is computable from every run already on disk, so the resolution is retroactive — which is
+  worth more than the stretch item asked for, since a harder split would have invalidated
+  every number already recorded rather than sharpening it.
+  **And it changed no verdict, which is the point.** D43 said no variant beats V1 and that
+  still holds on a metric that *could* have shown otherwise: V2's −0.020 interval touches
+  zero and rests on 5 differing sessions out of 60, V3 is 20-17. The "not measurable here"
+  caveat is now partly discharged rather than repeated — the honest statement becomes *not
+  different on a metric with headroom*, which is a result rather than an apology.
+  V1 over V0 strengthens from 8-0 to 29-10 and stays the project's one clean separation.
+  Recorded as D52. Remaining ceiling work, now optional rather than blocking: a near-duplicate
+  catalogue subset would make `success@k` informative, which no metric change can.
+
 ## 2026-11-27: MAST labelling — the largest failure mode belongs to the baseline, and H5 is unanswerable as posed
 
 - Question: the architecture doc has said since M1 that failed sessions get labelled with a

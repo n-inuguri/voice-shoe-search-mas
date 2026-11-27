@@ -202,8 +202,14 @@ Must:
 Stretch:
 - [ ] VLM enrichment as an overnight job on a ~5k subset (carried from M2)
 - [ ] Confirm D21's STT checkpoint on recorded audio
-- [ ] Lift the ceiling (held-out split, k=1-weighted metric, or near-duplicate subset) and
-      re-run D40's gate
+- [x] Lift the ceiling (done 2026-11-27, and **retroactively**: `eval/precision_report.py`.
+      The diagnosis was worse than "too easy" -- `satisfied@5` saturates *and* `success@k`
+      **floors** at 0.000-0.050, so the two metrics bracket the useful range without
+      covering it. Best-turn constraint precision@5 sits between them with headroom at both
+      ends and is computable from runs already on disk, so no re-run was needed and nothing
+      already recorded was invalidated. **V1 - V0 = +0.140 [+0.060, +0.217], 29-10 paired,
+      separated** against 8-0 on satisfied@5. It changed no verdict: D43 still holds, now on
+      a metric that could have shown otherwise. D52)
 
 **Blog 2** is an M3 deliverable. Blog 1 shipped with M2.
 

@@ -19,10 +19,14 @@ intervals is not a finding.
 from __future__ import annotations
 
 import statistics
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from eval.query_sets import ItemAttributes
 
 
 @dataclass(frozen=True)
@@ -158,3 +162,51 @@ def summarise(
             slot: float(np.mean(values)) for slot, values in (per_slot or {}).items() if values
         },
     )
+
+
+def constraint_precision_at_k(
+    shown: Sequence[str],
+    constraints: dict[str, list[str]],
+    attributes: Mapping[str, ItemAttributes],
+    k: int = 5,
+) -> float | None:
+    """Fraction of the top k that satisfy **every** target constraint.
+
+    ``None`` when the page is empty or there is nothing to satisfy;
+    ``satisfies_all({})`` is vacuously true and would hand every page a 1.0.
+    """
+    if not constraints:
+        return None
+    top = [attributes[item] for item in shown[:k] if item in attributes]
+    if not top:
+        return None
+    return sum(1 for item in top if item.satisfies_all(constraints)) / len(top)
+
+
+def best_turn_precision(
+    turns: Iterable[Sequence[str]],
+    constraints: dict[str, list[str]],
+    attributes: Mapping[str, ItemAttributes],
+    k: int = 5,
+) -> float | None:
+    """The best page the session ever put in front of the shopper.
+
+    **Why this metric exists.** ``satisfied@k`` asks whether *any* shown shoe
+    matches, and saturates: the easy and medium bands sit at 1.000, so a
+    comparison cannot show a win there even if one exists. ``success@k`` asks
+    for the exact target and floors instead, at 0.000 to 0.050 for every
+    architecture, because ~125 shoes satisfy any four-attribute description
+    (M1). The two bracket the useful range without covering it.
+
+    Counting *how much* of the page matches lands between them, is continuous,
+    and is computable from runs already recorded -- no re-run, and every
+    comparison on the record gains resolution. Best turn rather than mean,
+    because a session is a search and the shopper keeps the best page they
+    were shown, not the average of them.
+    """
+    scores = [
+        score
+        for shown in turns
+        if (score := constraint_precision_at_k(shown, constraints, attributes, k)) is not None
+    ]
+    return max(scores) if scores else None
