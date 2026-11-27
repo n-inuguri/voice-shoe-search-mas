@@ -291,3 +291,51 @@ async def test_s2_bills_its_model_call_to_the_architecture_that_chose_it() -> No
     assert "s2_rewrite" in purposes, "S2's call vanished from the architecture's rollup"
     assert purposes.count("s2_rewrite") == 1
     assert router.call_count == 3, "tool choice + rewrite + reply"
+
+
+def test_menu_order_defaults_to_canonical_and_ignores_the_order_passed() -> None:
+    """Shipped behaviour, unchanged: the live builder re-sorts.
+
+    This is the thing arm B of the tool-choice probe exists to defeat, and it
+    is why D49's ordering effect could not be reproduced in a session at all
+    until the ordering became selectable.
+    """
+    from shoesearch.agents.toolmenu import menu_text
+
+    shuffled = ("search_rewritten", "search_text", "search_relevance")
+    assert menu_text(shuffled) == menu_text(sorted(shuffled))
+
+
+def test_an_explicit_order_is_respected() -> None:
+    from shoesearch.agents.toolmenu import RELEVANCE_FIRST, menu_text
+
+    offered = ("search_text", "search_relevance", "search_rewritten")
+    lines = menu_text(offered, RELEVANCE_FIRST).strip().splitlines()
+    positions = {
+        name: i
+        for i, line in enumerate(lines)
+        for name in offered
+        if line.strip().startswith(name)
+    }
+    assert positions["search_relevance"] < positions["search_rewritten"]
+
+
+def test_reordering_never_drops_or_adds_a_tool() -> None:
+    """D42: a reordering must not become a tool-set difference.
+
+    An ordering that omits an offered tool would otherwise silently shrink the
+    menu, and the comparison would stop being about presentation.
+    """
+    from shoesearch.agents.toolmenu import ALL_TOOLS, menu_text
+
+    partial_order = ("search_relevance",)
+    reordered = menu_text(ALL_TOOLS, partial_order)
+    canonical = menu_text(ALL_TOOLS)
+    assert sorted(reordered.split("\n")) == sorted(canonical.split("\n"))
+
+
+def test_an_unknown_tool_in_the_order_is_rejected() -> None:
+    from shoesearch.agents.toolmenu import menu_text
+
+    with pytest.raises(ValueError, match="unknown tools in order"):
+        menu_text(["search_text"], ["search_telepathically"])

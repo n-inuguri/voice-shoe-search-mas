@@ -125,6 +125,7 @@ class V2TalkerReasoner:
         top_k: int = 10,
         max_turns: int = 8,
         tool_names: Sequence[str] | None = None,
+        menu_order: Sequence[str] | None = None,
     ) -> None:
         self.tools = tools
         self.router = router
@@ -133,6 +134,10 @@ class V2TalkerReasoner:
         #: Same default as V1, and for the same reason (D43). Keeping V2's
         #: menu equal to V1's is what makes the latency gap between them
         #: readable: differ the toolbox and the comparison measures that.
+        #: Menu ordering for this run. ``None`` is the shipped canonical
+        #: order; a run selects another to test D49's presentation effect.
+        self.menu_order: Sequence[str] | None = menu_order
+
         self.tool_names = tuple(DEFAULT_TOOLS if tool_names is None else tool_names)
         self.name = variant_name("V2", self.tool_names)
         self.fallbacks = 0
@@ -211,7 +216,7 @@ class V2TalkerReasoner:
         """The slow half: choose a tool, run it, record what was shown."""
         decision = router.complete(
             REASONER_PROMPT.format(
-                tools=menu_text(self.tool_names),
+                tools=menu_text(self.tool_names, self.menu_order),
                 history="\n".join(f"shopper: {t.text}" for t in session.turns[:-1][-4:])
                 or "(nothing yet)",
                 shown=", ".join(session.shown[-self.top_k :]) or "none",

@@ -82,12 +82,53 @@ def variant_name(prefix: str, names: Sequence[str]) -> str:
     return f"{prefix}-" + "+".join(n.removeprefix("search_") for n in kept)
 
 
-def menu_text(names: Sequence[str]) -> str:
-    """The tool list for a prompt, in menu order whatever order was passed."""
+#: The order the probe found moves `search_relevance` from 20.0% to 66.7% of
+#: refinement picks with **no words changed** (D49). Kept beside the canonical
+#: order rather than replacing it, because nothing yet shows the better
+#: distribution *scores* better, and a session run is what decides that.
+RELEVANCE_FIRST: tuple[str, ...] = (
+    "search_text",
+    "search_similar",
+    "search_relevance",
+    "search_composed",
+    "search_rewritten",
+)
+
+#: Menu orderings a run can select. "shipped" is the canonical order and is the
+#: default, so nothing changes unless a run asks for it.
+MENU_ORDERS: dict[str, tuple[str, ...] | None] = {
+    "shipped": None,
+    "relevance-first": RELEVANCE_FIRST,
+}
+
+
+def menu_text(names: Sequence[str], order: Sequence[str] | None = None) -> str:
+    """The tool list for a prompt.
+
+    Without ``order`` this renders in canonical menu order whatever order was
+    passed, which is the shipped behaviour and the thing arm B of the probe
+    exists to defeat: the live builder used to re-sort unconditionally, so the
+    ordering effect D49 measured could not be reproduced in a session at all.
+
+    With ``order``, tools are listed in that order and any offered tool the
+    ordering omits is appended in canonical order, so a menu can never silently
+    lose a tool it was given. That matters for D42: a reordering must not become
+    a tool-set difference, or it stops being a test of presentation.
+    """
     unknown = set(names) - set(TOOL_MENU)
     if unknown:
         raise ValueError(f"unknown tools {sorted(unknown)}")
-    return "\n".join(f"  {TOOL_MENU[name]}" for name in TOOL_MENU if name in set(names))
+    held = set(names)
+    if order is None:
+        sequence = [name for name in TOOL_MENU if name in held]
+    else:
+        unknown_order = set(order) - set(TOOL_MENU)
+        if unknown_order:
+            raise ValueError(f"unknown tools in order {sorted(unknown_order)}")
+        first = [name for name in order if name in held]
+        rest = [name for name in TOOL_MENU if name in held and name not in set(first)]
+        sequence = first + rest
+    return "\n".join(f"  {TOOL_MENU[name]}" for name in sequence)
 
 
 def base_item(asked_for: object, session: SessionState, exclude: Sequence[str] = ()) -> str | None:

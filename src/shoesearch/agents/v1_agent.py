@@ -146,6 +146,7 @@ class V1Agent:
         top_k: int = 10,
         max_turns: int = 8,
         tool_names: Sequence[str] | None = None,
+        menu_order: Sequence[str] | None = None,
     ) -> None:
         self.tools = tools
         self.router = router
@@ -156,6 +157,10 @@ class V1Agent:
         #: ``search_composed`` on 4 of 427 turns and scored worse than this.
         #: ``V1-full`` is the four-tool agent the comparison needs -- parity
         #: belongs to the experiment (D42), not to what ships.
+        #: Menu ordering for this run. ``None`` is the shipped canonical
+        #: order; a run selects another to test D49's presentation effect.
+        self.menu_order: Sequence[str] | None = menu_order
+
         self.tool_names = tuple(DEFAULT_TOOLS if tool_names is None else tool_names)
         self.name = variant_name("V1", self.tool_names)
         self.fallbacks = 0
@@ -196,7 +201,7 @@ class V1Agent:
         session = state["session"]
         decision = self.router.complete(
             TOOL_PROMPT.format(
-                tools=menu_text(self.tool_names),
+                tools=menu_text(self.tool_names, self.menu_order),
                 history=self._history(session),
                 shown=", ".join(session.shown[-self.top_k :]) or "none",
                 utterance=state["utterance"],

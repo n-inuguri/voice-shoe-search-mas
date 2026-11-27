@@ -221,10 +221,15 @@ class V3SpecialistTeam:
         turn_budget_s: float = 30.0,
         roles: frozenset[str] | None = None,
         tool_names: Sequence[str] | None = None,
+        menu_order: Sequence[str] | None = None,
     ) -> None:
         #: Same menu as V1 and V2. A team with a tool the single agent lacks
         #: would make any gap between them a statement about the toolbox
         #: rather than the architecture (D42).
+        #: Menu ordering for this run. ``None`` is the shipped canonical
+        #: order; a run selects another to test D49's presentation effect.
+        self.menu_order: Sequence[str] | None = menu_order
+
         self.tool_names = tuple(ALL_TOOLS if tool_names is None else tool_names)
         #: Which specialists are switched on. A switched-off role is replaced
         #: by the cheapest sensible default rather than deleted, so the
@@ -458,7 +463,7 @@ class V3SpecialistTeam:
             )
         response = router.complete(
             RETRIEVAL_PROMPT.format(
-                tools=menu_text(self.tool_names),
+                tools=menu_text(self.tool_names, self.menu_order),
                 preference=state.get("preference") or "(not recorded)",
                 intent=state.get("intent") or "new_search",
                 refers_to=state.get("refers_to") or "nothing specific",

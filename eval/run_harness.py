@@ -22,6 +22,7 @@ import asyncio
 import statistics
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ from eval.targets import (  # noqa: E402
     save_targets,
     split_dev_held_out,
 )
-from shoesearch.agents.toolmenu import ALL_TOOLS  # noqa: E402
+from shoesearch.agents.toolmenu import ALL_TOOLS, MENU_ORDERS  # noqa: E402
 from shoesearch.agents.tools import CatalogueTools  # noqa: E402
 from shoesearch.agents.v0_pipeline import V0Pipeline, Vocabulary  # noqa: E402
 from shoesearch.agents.v1_agent import V1Agent  # noqa: E402
@@ -55,7 +56,9 @@ from shoesearch.tracing import Tracer  # noqa: E402
 TARGETS_PATH = _ROOT / "eval" / "targets.json"
 
 
-def build_architecture(name: str, tools, vocabulary, config, tracer=None, backend="fake"):  # noqa: ANN001, ANN201
+def build_architecture(  # noqa: ANN201
+    name: str, tools, vocabulary, config, tracer=None, backend="fake", menu_order=None  # noqa: ANN001
+):
     """A fresh instance per session: carried state would leak between targets.
 
     ``backend`` chooses what V1 thinks with. ``fake`` is the M1 stand-in that
@@ -80,8 +83,10 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
         # between exactly the V0 and V1 every other row of the table was
         # measured on -- not near-copies of them (D51).
         return V4Router(
-            cheap=build_architecture("V0", tools, vocabulary, config, tracer, backend),
-            capable=build_architecture("V1", tools, vocabulary, config, tracer, backend),
+            cheap=build_architecture("V0", tools, vocabulary, config, tracer, backend, menu_order),
+            capable=build_architecture(
+                "V1", tools, vocabulary, config, tracer, backend, menu_order
+            ),
             vocabulary=vocabulary,
             tracer=tracer,
         )
@@ -98,7 +103,10 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
         # S2 bills its model call to the architecture that chose it.
         tools.attach_rewriter(router)
-        return V1Agent(tools, router, config.retrieval.top_k, tool_names=roles_for(name))
+        return V1Agent(
+            tools, router, config.retrieval.top_k,
+            tool_names=roles_for(name), menu_order=menu_order,
+        )
     if name in ("V2", "V2-full"):
         # Two roles, two models: a small talker and the full reasoner. With
         # the fake backend both roles share one stand-in, which exercises the
@@ -117,7 +125,10 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             }
         router = ModelRouter(backends, default="reasoner", tracer=tracer)
         tools.attach_rewriter(router, role="reasoner")
-        return V2TalkerReasoner(tools, router, config.retrieval.top_k, tool_names=roles_for(name))
+        return V2TalkerReasoner(
+            tools, router, config.retrieval.top_k,
+            tool_names=roles_for(name), menu_order=menu_order,
+        )
     if name == "V3" or name == "V3-full" or name.startswith("V3-no-"):
         # ``V3-no-critic``, ``V3-no-preference`` and so on: the ablation. The
         # switched-off role still gets a backend entry, because an ablation
@@ -154,7 +165,10 @@ def build_architecture(name: str, tools, vocabulary, config, tracer=None, backen
             backends = dict.fromkeys(V3_ROLES, shared)
         router = ModelRouter(backends, default="retrieval", tracer=tracer)
         tools.attach_rewriter(router)
-        return V3SpecialistTeam(tools, router, config.retrieval.top_k, roles=roles)
+        return V3SpecialistTeam(
+            tools, router, config.retrieval.top_k,
+            roles=roles, menu_order=menu_order,
+        )
     raise ValueError(f"unknown architecture {name!r}")
 
 
@@ -200,6 +214,7 @@ async def run_all(
     shopper_kind: str = "scripted",
     shopper_model: str = "",
     agent_backend: str = "fake",
+    menu_order: Sequence[str] | None = None,
 ) -> dict[str, list[SessionResult]]:
     sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
     total = len(names) * len(targets) * seeds
@@ -215,7 +230,13 @@ async def run_all(
                 tracer = Tracer()
                 tools.tracer = tracer
                 architecture = build_architecture(
-                    name, tools, vocabulary, config, tracer, backend=agent_backend
+                    name,
+                    tools,
+                    vocabulary,
+                    config,
+                    tracer,
+                    backend=agent_backend,
+                    menu_order=menu_order,
                 )
                 # Build the graph before the session starts. The first
                 # langgraph import costs ~800 ms and was landing inside turn
@@ -258,6 +279,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--targets", type=int, default=60, help="targets to sample")
     parser.add_argument("--seeds", type=int, default=1, help="runs per (target, architecture)")
     parser.add_argument("--split", default="dev", choices=("dev", "held_out", "all"))
+    parser.add_argument(
+        "--menu",
+        default="shipped",
+        choices=tuple(MENU_ORDERS),
+        help="tool menu ordering. 'shipped' is canonical order. 'relevance-first' is "
+        "the probe's arm B, which moves search_relevance from 20.0%% to 66.7%% of "
+        "refinement picks with no words changed. D49 asks whether that *scores* "
+        "better, and only a session run answers it",
+    )
     parser.add_argument(
         "--variants",
         default="V0,V1",
@@ -358,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
             shopper_kind=args.shopper,
             shopper_model=shopper_model,
             agent_backend=args.agent_backend,
+            menu_order=MENU_ORDERS[args.menu],
         )
     )
 
@@ -490,6 +521,7 @@ def main(argv: list[str] | None = None) -> int:
             "top_k": config.retrieval.top_k,
             "max_turns": MAX_TURNS,
             "split": args.split,
+            "menu": args.menu,
             "seeds_per_target": args.seeds,
             "shopper": args.shopper,
             "shopper_model": shopper_model if args.shopper == "llm" else None,
