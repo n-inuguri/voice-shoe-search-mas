@@ -89,8 +89,10 @@ question (cons@10 could not see negation, D45).
 
 Carried into M3 from M2:
 - VLM enrichment on a ~5k subset, the one unstarted M2 stretch item.
-- **D21 is still proposed**: the STT checkpoint was chosen on synthetic speech, so confirm it
-  on recorded audio.
+- *(Removed 2026-11-27: this said D21 was still proposed and needed confirming on recorded
+  audio. It was already settled inside M2. Recorded audio overturned D21 on 2026-11-20, D23
+  fell the same day because its measurement had VAD off, and **D24 is Agreed since
+  2026-11-23**: `medium.en`, mps, float16, beam 5, `vad_filter=True`.)*
 - H5 (false attribute claims) is still unimplemented.
 - The ceiling problem: a held-out split, a k=1-weighted metric or a near-duplicate catalogue
   subset would make V3's k=5 advantage measurable and let D40's gate be re-run.
@@ -107,9 +109,11 @@ Must:
       as D20, to land before V2)
 - [x] faster-whisper STT and an open TTS voice (done 2026-11-19: `src/shoesearch/speech/`,
       `medium.en` on Metal 427 ms p50 and Kokoro at realtime factor 0.09, both behind
-      protocols with fakes; licences recorded, downloads asked for. **D21 is still
-      proposed**: the checkpoint was chosen on synthetic speech, so confirm on recorded
-      audio. D22 records that speech emits MODEL spans without passing through the router)
+      protocols with fakes; licences recorded, downloads asked for. The checkpoint
+      was chosen on synthetic speech and **recorded audio then overturned it**: D21 to D23
+      on 2026-11-20, D23 to **D24 (Agreed 2026-11-23)** once the measurement was redone
+      with VAD on, which changes transcripts rather than only trimming silence. Replicated
+      2026-11-27. D22 records that speech emits MODEL spans without passing through the router)
 - [x] V1 end to end with push-to-talk and a minimal UI, every model call through the router
       (done 2026-11-20: `src/shoesearch/api/` + `web/`. Browser `AudioWorklet` capture to a
       WAV, so no audio codec is needed either side (D27); turns stream as the same `Event`
@@ -212,7 +216,14 @@ Must:
 
 Stretch:
 - [ ] VLM enrichment as an overnight job on a ~5k subset (carried from M2)
-- [ ] Confirm D21's STT checkpoint on recorded audio
+- [x] Confirm D21's STT checkpoint on recorded audio (**this item was already stale when M3
+      opened**: recorded audio settled it in M2 as D24, Agreed 2026-11-23. Re-run 2026-11-27
+      on the 43 takes as an independent replication, and it reproduces D24 exactly:
+      `medium.en`/mps/float16/beam5/vad-on gives **0.888 turn-weighted and 0.888 slot
+      agreement at 561 ms p95**, against D24's recorded 0.888. The agreed exact-match bar
+      (>= 0.95) is still met by nothing, best 0.767, and is still recorded as a miss rather
+      than retuned. The experiment exits non-zero and prints "no configuration met both
+      bars", which is the D15 guard working, not a failure)
 - [x] Lift the ceiling (done 2026-11-27, and **retroactively**: `eval/precision_report.py`.
       The diagnosis was worse than "too easy" -- `satisfied@5` saturates *and* `success@k`
       **floors** at 0.000 to 0.033, so the two metrics bracket the useful range without

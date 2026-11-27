@@ -12,6 +12,39 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-27: D24 replicates on recorded audio, and the M3 checklist item was already stale
+
+- Question: M3 carried a stretch item to "confirm D21's STT checkpoint on recorded audio".
+  Does it hold?
+- Setup (models, data, seed, commit): `experiments/whisper_model_choice.py --audio recorded`,
+  nine configurations over the 43 takes in `data/recordings`, covering 179 of 179 spoken
+  turns. Bars as agreed: p95 <= 1000 ms, exact >= 0.95, no catastrophic transcripts.
+- Result (numbers):
+  - **The item was stale before M3 opened, and three places in `CLAUDE.md` still asserted
+    it.** Recorded audio overturned D21 on 2026-11-20 in favour of D23; D23 fell the same
+    day because its measurement had VAD off, which changes transcripts rather than only
+    trimming silence; **D24 has been Agreed since 2026-11-23**. Nothing needed confirming.
+  - **As an independent replication it is clean.** `medium.en`/mps/float16/beam5/vad-on
+    gives turn-weighted **0.888** and slot agreement **0.888** at p50 519.0 ms and p95
+    561.3 ms, against the **0.888** D24 recorded. Latency sits well inside the 1,000 ms
+    budget.
+  - **The agreed exact-match bar is still met by nothing**: best exact is 0.767, and the
+    experiment prints "No configuration met both bars" and exits non-zero rather than
+    quietly promoting the kinder slot metric. That is the D15 guard firing as designed.
+  - The residual errors remain near-misses against a closed vocabulary, which is what the
+    2026-11-20 entry predicted: "in patent leather" to "In-pitted leather", "in faux
+    leather" to "in fox leather", "firstwalker" to "first walker". The one that still
+    worries me is a **flipped** slot rather than a dropped one: "knee high for women" heard
+    as "knee high for men", 4 occurrences, which produces a confident well-formed query over
+    the wrong half of the catalogue and is undetectable downstream.
+- What it means / next step: no decision changes and no re-run is owed. Two things worth
+  keeping. **A checklist can rot while the decisions log stays right**: the log had D24
+  Agreed for four days while `CLAUDE.md` told three separate readers that D21 was still
+  proposed, and only running the experiment surfaced the contradiction. This is the same
+  shape as D53, where a figure was right at its source and wrong where it was quoted. And
+  **an experiment that exits non-zero is not necessarily a failure**: this one is reporting
+  a bar it was built to refuse to move, which is the behaviour D15's mistake paid for.
+
 ## 2026-11-27: V4 routes half the turns to V0 and keeps V1's accuracy, the project's first architecture win
 
 - Question: H6. Does a router over V0 and V1 buy V1's accuracy at less than V1's cost? D43
