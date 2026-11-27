@@ -34,7 +34,7 @@ async function newSession() {
   el("turns").innerHTML = "";
   el("grid").innerHTML = "";
   el("meta").textContent = "";
-  status(`session ${state.sessionId} — hold the button, or hold space`);
+  status(`session ${state.sessionId}: hold the button, or hold space`);
 }
 
 /** Lazily open the microphone: browsers only grant it on a user gesture. */
@@ -127,11 +127,11 @@ async function stopRecording() {
   // The same two guards the recorder script learned to need: a key released
   // early, and a room mistaken for speech.
   if (seconds < MIN_SECONDS) {
-    status(`only ${seconds.toFixed(2)}s — hold it a little longer`, "warn");
+    status(`only ${seconds.toFixed(2)}s, hold it a little longer`, "warn");
     return;
   }
   if (rms(samples) < SILENCE_RMS) {
-    status("that was silence — is the right microphone selected?", "warn");
+    status("that was silence. Is the right microphone selected?", "warn");
     return;
   }
 
@@ -188,7 +188,7 @@ function handleEvent(event) {
   } else if (event.type === "done") {
     status(`done: ${event.reason}`, "done");
   } else if (event.type === "turn_end") {
-    status(`turn ${event.turn} — hold to talk again`);
+    status(`turn ${event.turn}: hold to talk again`);
   } else if (event.type === "error") {
     status(event.message, "error");
   }
@@ -245,7 +245,7 @@ fetch("/api/health")
   .then((health) => {
     el("health").textContent = `${health.architecture} · ${health.llm} · ${health.stt}`;
     if (!health.llm_available) {
-      status("Ollama is not reachable — run `ollama serve`", "error");
+      status("Ollama is not reachable: run `ollama serve`", "error");
     }
   })
   .catch(() => {});

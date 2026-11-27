@@ -40,9 +40,9 @@ Entry template:
     | V2 | 0.597 [0.523, 0.667] | 0.600 | 11/60 | 5/60 |
     | V3 | 0.530 [0.450, 0.603] | 0.600 | 7/60 | 4/60 |
 
-  - Paired on the same (target, seed): **V1 − V0 = +0.140 [+0.060, +0.217], 29-10,
-    separated.** V1 − V2 = −0.020 [−0.043, +0.000], 1-4. V1 − V3 = +0.047 [−0.027, +0.123],
-    20-17. V3 − V2 = −0.067 [−0.140, +0.007], 15-22.
+  - Paired on the same (target, seed): **V1 minus V0 = +0.140 [+0.060, +0.217], 29-10,
+    separated.** V1 minus V2 = -0.020 [-0.043, +0.000], 1-4. V1 minus V3 = +0.047 [-0.027, +0.123],
+    20-17. V3 minus V2 = -0.067 [-0.140, +0.007], 15-22.
   - **Resolution, which is the actual gain**: V1 against V0 was 8-0 on `satisfied@5` and is
     **29-10** here; V1 against V3 was 3-1 and is 20-17. Roughly five times the usable
     comparisons from the same sessions.
@@ -51,7 +51,7 @@ Entry template:
   worth more than the stretch item asked for, since a harder split would have invalidated
   every number already recorded rather than sharpening it.
   **And it changed no verdict, which is the point.** D43 said no variant beats V1 and that
-  still holds on a metric that *could* have shown otherwise: V2's −0.020 interval touches
+  still holds on a metric that *could* have shown otherwise: V2's -0.020 interval touches
   zero and rests on 5 differing sessions out of 60, V3 is 20-17. The "not measurable here"
   caveat is now partly discharged rather than repeated: the honest statement becomes *not
   different on a metric with headroom*, which is a result rather than an apology.

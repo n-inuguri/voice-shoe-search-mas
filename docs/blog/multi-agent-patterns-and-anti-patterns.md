@@ -173,7 +173,7 @@ OpenAI, Google and Anthropic.
 The headline result is a genuine split. On **Finance Agent**, a task that decomposes into
 parallel information streams, the centralised architecture scored **+80.8%** over the single
 agent (0.631 against 0.349). On **PlanCraft**, a sequential planning task, *every* multi-agent
-variant was worse: **−39.1%** for hybrid down to **−70.0%** for independent.
+variant was worse: **-39.1%** for hybrid down to **-70.0%** for independent.
 
 The paper's explanation is the single most useful sentence I read in this whole exercise:
 
@@ -218,17 +218,17 @@ Here is what is circulating versus what the paper says:
 | 180 configurations | **260.** The 180 is a four-benchmark subset with full cost tracking |
 | Four benchmarks | **Six** |
 | "+81% on Finance-Agent" | **+80.8%**, and that is the *centralised* architecture specifically |
-| "−70% on PlanCraft" | That is the **independent** architecture, the worst one. The multi-agent range is −39.1% to −70.0% |
+| "-70% on PlanCraft" | That is the **independent** architecture, the worst one. The multi-agent range is -39.1% to -70.0% |
 | Gemini-2.0 Flash peaks at 3 agents | **Not in the paper.** The paper says Flash shows "a clear optimum at 7 agents" |
 | Gemini-2.5 Pro scales to 5 | Misreads a *diminishing returns beyond 5* statement. The paper gives **no numeric optimum for Pro** |
 | "87% accuracy on unseen tasks" | 87% **architecture-selection** accuracy on held-out *configurations*, against 20% random and 54% capability-only. Not performance prediction, not unseen tasks |
 | R² = 0.513 | **Not in the paper.** It reports cross-validated R² of 0.373 and 0.413 |
 | A Google Research study | Google Research, **Google DeepMind and MIT** |
 
-Note the shape of the common error. The headline "+81% versus −70%" quietly compares the
+Note the shape of the common error. The headline "+81% versus -70%" quietly compares the
 *best* architecture on one benchmark against the *worst* architecture on another. Both numbers
 are real. Putting them side by side exaggerates the effect, and the paper itself gives the
-PlanCraft range as −39.1% to −70.0%.
+PlanCraft range as -39.1% to -70.0%.
 
 A caution on agent counts even from the primary source: the 7-agent optimum comes from a sweep
 over n ∈ {1, 3, 5, 7, 9} on two Gemini models only, which the authors describe as a
