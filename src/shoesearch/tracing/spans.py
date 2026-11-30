@@ -302,10 +302,27 @@ class Tracer:
             # model nor a tool call in flight.
             "overhead_s": max(0.0, wall - busy),
             "model_calls": len(model_spans),
+            # ``model_tokens`` stays the sum, because every run file on disk
+            # and every figure already published reads it. The split is added
+            # beside it rather than replacing it.
             "model_tokens": sum(
                 int(s.attributes.get("gen_ai.usage.input_tokens", 0))
                 + int(s.attributes.get("gen_ai.usage.output_tokens", 0))
                 for s in model_spans
+            ),
+            # **Input and output are not interchangeable once a run is paid
+            # for.** Hosted models price them up to 5x apart, so a summed
+            # figure cannot be turned into a cost, and the summing happened
+            # here rather than at the source: the spans have carried both all
+            # along. Free locally, which is why nobody noticed.
+            "model_input_tokens": sum(
+                int(s.attributes.get("gen_ai.usage.input_tokens", 0)) for s in model_spans
+            ),
+            "model_output_tokens": sum(
+                int(s.attributes.get("gen_ai.usage.output_tokens", 0)) for s in model_spans
+            ),
+            "model_cost_usd": sum(
+                float(s.attributes.get("gen_ai.usage.cost_usd", 0.0)) for s in model_spans
             ),
             "errors": sum(1 for s in self.spans if s.status == "error"),
         }

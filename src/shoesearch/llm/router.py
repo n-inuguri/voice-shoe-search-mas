@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
+from shoesearch.llm.spend import SpendMeter
 from shoesearch.tracing import NullTracer, Span, SpanKind, Tracer
 
 
@@ -30,6 +31,16 @@ class ModelResponse:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     latency_s: float = 0.0
+    #: What this one call cost, in USD, **as the provider reported it**, not as
+    #: a local price table computed it. Zero for every local backend, which is
+    #: a measurement there rather than a gap: Ollama costs nothing per call.
+    #: A hosted backend that cannot report a cost leaves this 0.0 and says so,
+    #: because a fabricated number is worse than an absent one (D59).
+    cost_usd: float = 0.0
+    #: Which upstream actually served the call. One OpenRouter model name can
+    #: route to several providers at different quantisations, so a run that
+    #: does not record this cannot be reproduced (see `OpenRouterBackend`).
+    provider: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -45,6 +56,8 @@ class CallRecord:
     prompt_tokens: int
     completion_tokens: int
     latency_s: float
+    cost_usd: float = 0.0
+    provider: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -121,6 +134,7 @@ class ModelRouter:
         backends: Mapping[str, LLMBackend],
         default: str | None = None,
         tracer: Tracer | None = None,
+        meter: SpendMeter | None = None,
     ) -> None:
         if not backends:
             raise ValueError("the router needs at least one backend")
@@ -132,6 +146,10 @@ class ModelRouter:
         #: Every call emits a span here (D10). NullTracer when nobody is
         #: watching, so the traced and untraced paths cannot diverge.
         self.tracer: Tracer = tracer or NullTracer()
+        #: The spend ceiling, when one is set. The router is the chokepoint
+        #: every model call already passes through (CLAUDE.md), which makes it
+        #: the one place a budget cannot be bypassed by a new caller.
+        self._meter = meter
 
     @classmethod
     def with_fake(cls, tracer: Tracer | None = None, **kwargs: object) -> ModelRouter:
@@ -157,7 +175,15 @@ class ModelRouter:
         fan-out variant look cheaper than it is, which is the comparison this
         project exists to make.
         """
-        view = ModelRouter(self._backends, default=self._default, tracer=self.tracer.branch(parent))
+        view = ModelRouter(
+            self._backends,
+            default=self._default,
+            tracer=self.tracer.branch(parent),
+            # Shared by reference for the same reason the call list is: a
+            # per-branch budget would let a fan-out variant spend N times the
+            # ceiling, and V3 fans out five ways.
+            meter=self._meter,
+        )
         view.calls = self.calls
         return view
 
@@ -182,6 +208,7 @@ class ModelRouter:
                     "gen_ai.response.model": response.model,
                     "gen_ai.usage.input_tokens": response.prompt_tokens,
                     "gen_ai.usage.output_tokens": response.completion_tokens,
+                    "gen_ai.usage.cost_usd": response.cost_usd,
                 }
             )
         self.calls.append(
@@ -191,8 +218,12 @@ class ModelRouter:
                 prompt_tokens=response.prompt_tokens,
                 completion_tokens=response.completion_tokens,
                 latency_s=response.latency_s,
+                cost_usd=response.cost_usd,
+                provider=response.provider,
             )
         )
+        if self._meter is not None:
+            self._meter.record(response.cost_usd, response.provider)
         return response
 
     @property
@@ -202,6 +233,19 @@ class ModelRouter:
     @property
     def total_tokens(self) -> int:
         return sum(call.total_tokens for call in self.calls)
+
+    @property
+    def prompt_tokens(self) -> int:
+        return sum(call.prompt_tokens for call in self.calls)
+
+    @property
+    def completion_tokens(self) -> int:
+        return sum(call.completion_tokens for call in self.calls)
+
+    @property
+    def total_cost_usd(self) -> float:
+        """What the turn cost, summed from what each provider reported."""
+        return sum(call.cost_usd for call in self.calls)
 
     def reset(self) -> None:
         self.calls.clear()
@@ -215,6 +259,7 @@ class Usage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     latency_s: float = 0.0
+    cost_usd: float = 0.0
     by_purpose: dict[str, int] = field(default_factory=dict)
 
     @classmethod
@@ -225,6 +270,7 @@ class Usage:
             usage.prompt_tokens += call.prompt_tokens
             usage.completion_tokens += call.completion_tokens
             usage.latency_s += call.latency_s
+            usage.cost_usd += call.cost_usd
             usage.by_purpose[call.purpose] = usage.by_purpose.get(call.purpose, 0) + 1
         return usage
 

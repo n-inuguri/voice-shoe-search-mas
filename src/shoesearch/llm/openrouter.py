@@ -1,0 +1,171 @@
+"""One hosted model behind the router's ``LLMBackend`` protocol.
+
+This exists for one job: the hosted reference run that asks whether this
+study's negative result is about *architecture* or about an 8B model. Every
+figure in the project is currently a figure about ``qwen3:8b`` on one laptop,
+and that is the largest stated limit on the findings.
+
+**Three things here are not conveniences.**
+
+1. **The provider is pinned.** One OpenRouter model name routes to several
+   upstreams at several prices, which in practice means several quantisations
+   and therefore several different models answering to one name. An unpinned
+   run is irreproducible and silently so: nothing errors, the numbers simply
+   are not about a single system. ``allow_fallbacks`` is off for the same
+   reason, and the provider that actually served each call is recorded rather
+   than assumed.
+
+2. **Cost comes from the provider, never from a local price table.** The
+   response carries ``usage.cost`` in dollars. A table in this repo would go
+   stale the week after it was written, and quoting a stale price beside a real
+   measurement is precisely the citation-error class D53 is about. If the
+   provider reports no cost, this records ``0.0`` and the caller can see that
+   it is absent; it does not invent one (D59's lesson, that a zero which looks
+   measured is the most dangerous default available, is why the field is
+   reported separately rather than folded into a total).
+
+3. **What the model actually accepted is recorded, not assumed.** The local
+   backend sets ``temperature=0`` and thinking off, deliberately, because a
+   variant that answers differently each run cannot be compared with anything.
+   Several current frontier models reject one or both. Rather than silently
+   dropping the setting, ``resolved_options`` reports what was sent, so the
+   run file can say what each arm really ran. That is D24's discipline: record
+   the miss rather than retune until it disappears.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+from shoesearch.llm.router import ModelResponse
+
+DEFAULT_HOST = "https://openrouter.ai/api/v1"
+
+#: Read from the environment, never from a tracked file. The repository is
+#: public and constraint 5 forbids committing credentials.
+API_KEY_ENV = "OPENROUTER_API_KEY"
+
+
+class OpenRouterError(RuntimeError):
+    """A request failed in a way the caller cannot recover from."""
+
+
+class OpenRouterBackend:
+    """One hosted model, with its provider pinned and its cost recorded."""
+
+    def __init__(
+        self,
+        model: str,
+        api_key: str | None = None,
+        host: str = DEFAULT_HOST,
+        timeout_s: float = 180.0,
+        providers: tuple[str, ...] = (),
+        options: dict[str, Any] | None = None,
+        reasoning: dict[str, Any] | None = None,
+    ) -> None:
+        self.name = model
+        self.model = model
+        self.host = host.rstrip("/")
+        self.timeout_s = timeout_s
+        #: Upstreams this model may be served by, in order. Empty means
+        #: OpenRouter chooses, which is fine for a smoke test and wrong for a
+        #: measurement: see the module docstring.
+        self.providers = tuple(providers)
+        #: ``temperature=0`` for the same reason the local backend sets it.
+        #: Arms whose model rejects it pass ``options={"temperature": None}``
+        #: and the key is dropped, which the run file then records.
+        self.options = {"temperature": 0.0, **(options or {})}
+        #: Thinking control. ``None`` sends nothing (the model's default).
+        #: ``{"enabled": False}`` asks for it off, which only some models obey.
+        self.reasoning = reasoning
+        self._api_key = api_key if api_key is not None else os.environ.get(API_KEY_ENV, "")
+        if not self._api_key:
+            raise OpenRouterError(
+                f"no API key: set {API_KEY_ENV} in the environment. "
+                "Do not put a key in a tracked file; this repository is public."
+            )
+
+    @property
+    def resolved_options(self) -> dict[str, Any]:
+        """Exactly what this backend sends, for the run file to record."""
+        resolved: dict[str, Any] = {
+            "model": self.model,
+            "providers": list(self.providers),
+            **{k: v for k, v in self.options.items() if v is not None},
+        }
+        if self.reasoning is not None:
+            resolved["reasoning"] = self.reasoning
+        return resolved
+
+    def _payload(self, prompt: str, **options: object) -> dict[str, Any]:
+        merged = {**self.options, **options}
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            # Ask for the cost and native token counts back on the response
+            # rather than reconstructing either locally.
+            "usage": {"include": True},
+            **{k: v for k, v in merged.items() if v is not None},
+        }
+        if self.reasoning is not None:
+            payload["reasoning"] = self.reasoning
+        if self.providers:
+            payload["provider"] = {
+                "order": list(self.providers),
+                "allow_fallbacks": False,
+            }
+        return payload
+
+    def complete(self, prompt: str, **options: object) -> ModelResponse:
+        started = time.perf_counter()
+        body = self._post("/chat/completions", self._payload(prompt, **options))
+        latency = time.perf_counter() - started
+
+        choices = body.get("choices") or []
+        if not choices:
+            raise OpenRouterError(f"no choices in response: {json.dumps(body)[:400]}")
+        text = str((choices[0].get("message") or {}).get("content") or "")
+
+        usage = body.get("usage") or {}
+        return ModelResponse(
+            text=text,
+            model=str(body.get("model", self.model)),
+            # The provider's own counts, as the local backend also insists on:
+            # these end up in published figures.
+            prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+            completion_tokens=int(usage.get("completion_tokens", 0) or 0),
+            latency_s=latency,
+            cost_usd=float(usage.get("cost", 0.0) or 0.0),
+            provider=str(body.get("provider", "") or ""),
+        )
+
+    def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        request = urllib.request.Request(  # noqa: S310 - fixed https scheme above
+            f"{self.host}{path}",
+            data=json.dumps(payload).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self._api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:  # noqa: S310
+                body = json.loads(response.read().decode())
+        except urllib.error.HTTPError as error:  # pragma: no cover - network path
+            detail = error.read().decode(errors="replace")[:400]
+            raise OpenRouterError(f"HTTP {error.code} from OpenRouter: {detail}") from error
+        except urllib.error.URLError as error:  # pragma: no cover - network path
+            raise OpenRouterError(f"could not reach OpenRouter: {error.reason}") from error
+        # OpenRouter reports upstream failures as a 200 with an error object,
+        # so a status check alone would let a failed call through as an empty
+        # completion and quietly score it as a bad answer.
+        if "error" in body and not body.get("choices"):
+            raise OpenRouterError(f"OpenRouter returned an error: {json.dumps(body['error'])}")
+        return body

@@ -1,0 +1,209 @@
+"""The hosted backend and the spend ceiling, pinned without a network call.
+
+Every test here builds the payload or parses a canned body. Nothing reaches
+OpenRouter, so the suite stays free and offline, which is the same contract
+`test_ollama_backend` keeps.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from shoesearch.llm.openrouter import (  # noqa: E402
+    OpenRouterBackend,
+    OpenRouterError,
+)
+from shoesearch.llm.spend import SpendExceeded, SpendMeter  # noqa: E402
+
+KEY = "test-key-not-a-real-one"
+
+
+def backend(**kwargs) -> OpenRouterBackend:  # noqa: ANN003
+    return OpenRouterBackend("qwen/qwen3-32b", api_key=KEY, **kwargs)
+
+
+# --- the spend ceiling ------------------------------------------------------
+
+
+def test_meter_accumulates_and_raises_once_the_ceiling_is_crossed() -> None:
+    meter = SpendMeter(0.10)
+    meter.record(0.04)
+    meter.record(0.04)
+    assert meter.spent_usd == pytest.approx(0.08)
+    with pytest.raises(SpendExceeded):
+        meter.record(0.05)
+
+
+def test_meter_records_the_call_that_crossed_the_ceiling() -> None:
+    """The money is already spent by the time the provider reports it.
+
+    Rolling the call back out of the total would under-report the true spend,
+    which is the figure that goes against the project's 100 USD cap.
+    """
+    meter = SpendMeter(0.10)
+    with pytest.raises(SpendExceeded):
+        meter.record(0.25)
+    assert meter.spent_usd == pytest.approx(0.25)
+    assert meter.calls == 1
+
+
+def test_meter_treats_a_missing_cost_as_zero_rather_than_failing() -> None:
+    """A provider that reports no cost must not crash a run mid-session."""
+    meter = SpendMeter(1.0)
+    meter.record(0.0)
+    meter.record(None)  # type: ignore[arg-type]
+    assert meter.spent_usd == 0.0
+    assert meter.remaining_usd == pytest.approx(1.0)
+
+
+def test_a_negative_ceiling_is_rejected() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        SpendMeter(-1.0)
+
+
+# --- the backend ------------------------------------------------------------
+
+
+def test_missing_key_raises_rather_than_sending_an_unauthenticated_request() -> None:
+    with pytest.raises(OpenRouterError, match="no API key"):
+        OpenRouterBackend("qwen/qwen3-32b", api_key="")
+
+
+def test_payload_pins_the_provider_and_disables_fallbacks() -> None:
+    """An unpinned model name routes to several upstreams at several
+    quantisations, so the run is irreproducible and nothing errors to say so."""
+    payload = backend(providers=("DeepInfra",))._payload("hello")
+    assert payload["provider"] == {"order": ["DeepInfra"], "allow_fallbacks": False}
+
+
+def test_payload_omits_provider_when_none_is_pinned() -> None:
+    assert "provider" not in backend()._payload("hello")
+
+
+def test_payload_asks_for_usage_accounting() -> None:
+    """Cost comes from the provider, never from a price table in this repo."""
+    assert backend()._payload("hello")["usage"] == {"include": True}
+
+
+def test_temperature_defaults_to_zero_as_the_local_backend_does() -> None:
+    assert backend()._payload("hello")["temperature"] == 0.0
+
+
+def test_temperature_can_be_omitted_for_models_that_reject_it() -> None:
+    """Current frontier models 400 on `temperature`. Dropping the key is the
+    only way to run them, and `resolved_options` records that it was dropped."""
+    arm = backend(options={"temperature": None})
+    assert "temperature" not in arm._payload("hello")
+    assert "temperature" not in arm.resolved_options
+
+
+def test_reasoning_is_sent_only_when_configured() -> None:
+    assert "reasoning" not in backend()._payload("hello")
+    off = backend(reasoning={"enabled": False})._payload("hello")
+    assert off["reasoning"] == {"enabled": False}
+
+
+def test_resolved_options_reports_what_the_arm_actually_sends() -> None:
+    """What each arm really ran is a result, not a detail (D24's discipline)."""
+    arm = backend(providers=("DeepInfra",), reasoning={"effort": "low"})
+    assert arm.resolved_options == {
+        "model": "qwen/qwen3-32b",
+        "providers": ["DeepInfra"],
+        "temperature": 0.0,
+        "reasoning": {"effort": "low"},
+    }
+
+
+def test_response_carries_the_split_tokens_cost_and_provider(monkeypatch) -> None:  # noqa: ANN001
+    body = {
+        "model": "qwen/qwen3-32b",
+        "provider": "DeepInfra",
+        "choices": [{"message": {"content": "a reply"}}],
+        "usage": {"prompt_tokens": 412, "completion_tokens": 37, "cost": 0.000123},
+    }
+    arm = backend()
+    monkeypatch.setattr(arm, "_post", lambda path, payload: body)
+    response = arm.complete("hello")
+    assert response.text == "a reply"
+    assert response.prompt_tokens == 412
+    assert response.completion_tokens == 37
+    assert response.total_tokens == 449
+    assert response.cost_usd == pytest.approx(0.000123)
+    assert response.provider == "DeepInfra"
+
+
+def test_a_missing_cost_reads_zero_rather_than_being_invented(monkeypatch) -> None:  # noqa: ANN001
+    """D59: a zero that looks measured is dangerous, so cost stays its own
+    field. Absent is reported as absent; nothing is reconstructed locally."""
+    body = {
+        "model": "qwen/qwen3-32b",
+        "choices": [{"message": {"content": "x"}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+    }
+    arm = backend()
+    monkeypatch.setattr(arm, "_post", lambda path, payload: body)
+    assert arm.complete("hello").cost_usd == 0.0
+
+
+def test_no_choices_raises_rather_than_scoring_an_empty_answer(monkeypatch) -> None:  # noqa: ANN001
+    arm = backend()
+    monkeypatch.setattr(arm, "_post", lambda path, payload: {"usage": {}})
+    with pytest.raises(OpenRouterError, match="no choices"):
+        arm.complete("hello")
+
+
+class _FakeHTTPResponse:
+    """The slice of the urlopen context manager `_post` actually uses."""
+
+    def __init__(self, body: dict) -> None:
+        self._payload = json.dumps(body).encode()
+
+    def read(self) -> bytes:
+        return self._payload
+
+    def __enter__(self) -> _FakeHTTPResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+def test_an_error_object_in_a_200_is_not_treated_as_a_reply(monkeypatch) -> None:  # noqa: ANN001
+    """OpenRouter reports upstream failures as HTTP 200 with an error object.
+
+    Without this check the call returns an empty completion and the harness
+    scores it as a bad answer rather than a failed request, which would show
+    up as the hosted model being worse than it is.
+    """
+    body = {"error": {"code": 502, "message": "upstream is down"}}
+    monkeypatch.setattr(
+        "shoesearch.llm.openrouter.urllib.request.urlopen",
+        lambda request, timeout: _FakeHTTPResponse(body),  # noqa: ARG005
+    )
+    with pytest.raises(OpenRouterError, match="upstream is down"):
+        backend().complete("hello")
+
+
+def test_post_sends_the_key_as_a_bearer_header(monkeypatch) -> None:  # noqa: ANN001
+    seen: dict = {}
+
+    def capture(request, timeout):  # noqa: ANN001, ANN202, ARG001
+        seen["auth"] = request.get_header("Authorization")
+        seen["url"] = request.full_url
+        seen["body"] = json.loads(request.data.decode())
+        return _FakeHTTPResponse(
+            {"choices": [{"message": {"content": "ok"}}], "usage": {"cost": 0.0}}
+        )
+
+    monkeypatch.setattr("shoesearch.llm.openrouter.urllib.request.urlopen", capture)
+    backend(providers=("DeepInfra",)).complete("hello")
+    assert seen["auth"] == f"Bearer {KEY}"
+    assert seen["url"].endswith("/chat/completions")
+    assert seen["body"]["messages"] == [{"role": "user", "content": "hello"}]
+    assert seen["body"]["provider"]["allow_fallbacks"] is False

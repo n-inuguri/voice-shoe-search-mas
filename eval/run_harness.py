@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import statistics
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -50,14 +52,82 @@ from shoesearch.agents.v3_specialist_team import V3SpecialistTeam  # noqa: E402
 from shoesearch.agents.v4_router import V4Router  # noqa: E402
 from shoesearch.config import load_config  # noqa: E402
 from shoesearch.demo import fake_handler  # noqa: E402
+from shoesearch.llm.openrouter import API_KEY_ENV  # noqa: E402
 from shoesearch.llm.router import FakeLLM, ModelRouter  # noqa: E402
+from shoesearch.llm.spend import SpendMeter  # noqa: E402
 from shoesearch.tracing import Tracer  # noqa: E402
 
 TARGETS_PATH = _ROOT / "eval" / "targets.json"
 
 
+@dataclass(frozen=True)
+class HostedArm:
+    """One hosted model pairing, for the reference run.
+
+    The **talker stays small** even on a hosted arm. V2's design is a small
+    fast model speaking while a capable one retrieves, so scaling the talker up
+    with the reasoner would change the architecture under test rather than the
+    capability under test. The pairing is recorded in the run file either way.
+    """
+
+    model: str
+    talker_model: str
+    providers: tuple[str, ...] = ()
+    temperature: float | None = 0.0
+    reasoning: dict | None = None
+
+    def as_dict(self) -> dict:
+        return {
+            "model": self.model,
+            "talker_model": self.talker_model,
+            "providers": list(self.providers),
+            "temperature": self.temperature,
+            "reasoning": self.reasoning,
+        }
+
+
+def make_backends(backend: str, config, hosted: HostedArm | None = None):  # noqa: ANN001, ANN201
+    """``(thinker, talker)`` for a backend name, built once so three call sites
+    cannot drift apart.
+
+    V1 uses only the thinker; V2 and V3 use both. The fake backend returns the
+    *same* instance twice on purpose, which exercises the wiring and measures
+    nothing about the split.
+    """
+    if backend == "ollama":
+        from shoesearch.llm.ollama import OllamaBackend
+
+        return (
+            OllamaBackend(config.llm.model, host=config.llm.host),
+            OllamaBackend(config.llm.talker_model, host=config.llm.host),
+        )
+    if backend == "openrouter":
+        from shoesearch.llm.openrouter import OpenRouterBackend
+
+        if hosted is None:
+            raise ValueError("the openrouter backend needs a HostedArm")
+        options = {"temperature": hosted.temperature}
+        return (
+            OpenRouterBackend(
+                hosted.model,
+                providers=hosted.providers,
+                options=options,
+                reasoning=hosted.reasoning,
+            ),
+            OpenRouterBackend(
+                hosted.talker_model,
+                providers=hosted.providers,
+                options=options,
+                reasoning=hosted.reasoning,
+            ),
+        )
+    shared = FakeLLM(handler=fake_handler)
+    return shared, shared
+
+
 def build_architecture(  # noqa: ANN201
-    name: str, tools, vocabulary, config, tracer=None, backend="fake", menu_order=None  # noqa: ANN001
+    name: str, tools, vocabulary, config, tracer=None, backend="fake", menu_order=None,  # noqa: ANN001
+    hosted=None, meter=None,  # noqa: ANN001
 ):
     """A fresh instance per session: carried state would leak between targets.
 
@@ -66,7 +136,9 @@ def build_architecture(  # noqa: ANN201
     the weakest useful agent, which is the right floor for a regression check.
     ``ollama`` is the real thing (D26). A V1-versus-V0 number means nothing
     until this is ``ollama`` *and* the shopper is an LLM: with either half
-    faked, the comparison measures the stand-in.
+    faked, the comparison measures the stand-in. ``openrouter`` is the hosted
+    reference run, which asks whether the architecture results are about
+    architecture or about an 8B model; ``meter`` carries its spend ceiling.
     """
     def roles_for(variant: str):  # noqa: ANN001, ANN202
         """``V1-full`` and ``V2-full`` are the four-tool agents the
@@ -83,24 +155,18 @@ def build_architecture(  # noqa: ANN201
         # between exactly the V0 and V1 every other row of the table was
         # measured on -- not near-copies of them (D51).
         return V4Router(
-            cheap=build_architecture("V0", tools, vocabulary, config, tracer, backend, menu_order),
+            cheap=build_architecture(
+                "V0", tools, vocabulary, config, tracer, backend, menu_order, hosted, meter
+            ),
             capable=build_architecture(
-                "V1", tools, vocabulary, config, tracer, backend, menu_order
+                "V1", tools, vocabulary, config, tracer, backend, menu_order, hosted, meter
             ),
             vocabulary=vocabulary,
             tracer=tracer,
         )
     if name in ("V1", "V1-full"):
-        if backend == "ollama":
-            from shoesearch.llm.ollama import OllamaBackend
-
-            router = ModelRouter(
-                {"agent": OllamaBackend(config.llm.model, host=config.llm.host)},
-                default="agent",
-                tracer=tracer,
-            )
-        else:
-            router = ModelRouter.with_fake(handler=fake_handler, tracer=tracer)
+        thinker, _ = make_backends(backend, config, hosted)
+        router = ModelRouter({"agent": thinker}, default="agent", tracer=tracer, meter=meter)
         # S2 bills its model call to the architecture that chose it.
         tools.attach_rewriter(router)
         return V1Agent(
@@ -111,19 +177,9 @@ def build_architecture(  # noqa: ANN201
         # Two roles, two models: a small talker and the full reasoner. With
         # the fake backend both roles share one stand-in, which exercises the
         # wiring but measures nothing about the split.
-        if backend == "ollama":
-            from shoesearch.llm.ollama import OllamaBackend
-
-            backends = {
-                "talker": OllamaBackend(config.llm.talker_model, host=config.llm.host),
-                "reasoner": OllamaBackend(config.llm.model, host=config.llm.host),
-            }
-        else:
-            backends = {
-                "talker": FakeLLM(handler=fake_handler),
-                "reasoner": FakeLLM(handler=fake_handler),
-            }
-        router = ModelRouter(backends, default="reasoner", tracer=tracer)
+        thinker, talker = make_backends(backend, config, hosted)
+        backends = {"talker": talker, "reasoner": thinker}
+        router = ModelRouter(backends, default="reasoner", tracer=tracer, meter=meter)
         tools.attach_rewriter(router, role="reasoner")
         return V2TalkerReasoner(
             tools, router, config.retrieval.top_k,
@@ -149,21 +205,15 @@ def build_architecture(  # noqa: ANN201
         # per role: the comparison is between *topologies*, so a per-role model
         # choice would confound the team with the models it happens to use, and
         # one resident 8B model is also what fits beside the talker in 24 GB.
-        if backend == "ollama":
-            from shoesearch.llm.ollama import OllamaBackend
-
-            thinker = OllamaBackend(config.llm.model, host=config.llm.host)
-            backends = {
-                "talker": OllamaBackend(config.llm.talker_model, host=config.llm.host),
-                "intent": thinker,
-                "preference": thinker,
-                "retrieval": thinker,
-                "critic": thinker,
-            }
-        else:
-            shared = FakeLLM(handler=fake_handler)
-            backends = dict.fromkeys(V3_ROLES, shared)
-        router = ModelRouter(backends, default="retrieval", tracer=tracer)
+        thinker, talker = make_backends(backend, config, hosted)
+        backends = {
+            "talker": talker,
+            "intent": thinker,
+            "preference": thinker,
+            "retrieval": thinker,
+            "critic": thinker,
+        }
+        router = ModelRouter(backends, default="retrieval", tracer=tracer, meter=meter)
         tools.attach_rewriter(router)
         return V3SpecialistTeam(
             tools, router, config.retrieval.top_k,
@@ -215,6 +265,8 @@ async def run_all(
     shopper_model: str = "",
     agent_backend: str = "fake",
     menu_order: Sequence[str] | None = None,
+    hosted: HostedArm | None = None,
+    meter: SpendMeter | None = None,
 ) -> dict[str, list[SessionResult]]:
     sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
     total = len(names) * len(targets) * seeds
@@ -237,6 +289,8 @@ async def run_all(
                     tracer,
                     backend=agent_backend,
                     menu_order=menu_order,
+                    hosted=hosted,
+                    meter=meter,
                 )
                 # Build the graph before the session starts. The first
                 # langgraph import costs ~800 ms and was landing inside turn
@@ -315,8 +369,48 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--agent-backend",
         default="fake",
-        choices=("fake", "ollama"),
-        help=f"what V1 thinks with; ollama uses {config.llm.model} (D26)",
+        choices=("fake", "ollama", "openrouter"),
+        help=f"what V1 thinks with; ollama uses {config.llm.model} (D26). "
+        "openrouter is the hosted reference run and costs real money: it "
+        "requires --agent-model and honours --max-spend",
+    )
+    parser.add_argument(
+        "--agent-model",
+        default="",
+        help="hosted model id for --agent-backend openrouter, e.g. qwen/qwen3-32b",
+    )
+    parser.add_argument(
+        "--talker-model",
+        default="",
+        help="hosted model id for V2's and V3's talker. Defaults to --agent-model, "
+        "but V2's design is a *small* talker beside a capable reasoner, so a "
+        "scaling arm should set this to the small model of the same family",
+    )
+    parser.add_argument(
+        "--provider",
+        default="",
+        help="comma-separated OpenRouter providers, in order, with fallbacks OFF. "
+        "One model name routes to several upstreams at several quantisations, so "
+        "an unpinned run is irreproducible and nothing errors to tell you",
+    )
+    parser.add_argument(
+        "--max-spend",
+        type=float,
+        default=1.0,
+        help="hard ceiling in USD for this run. The router raises once it is "
+        "crossed, so an agent that fails to terminate cannot run up a bill",
+    )
+    parser.add_argument(
+        "--no-temperature",
+        action="store_true",
+        help="omit temperature entirely. Required for models that reject it; "
+        "the run file records which arms ran without it",
+    )
+    parser.add_argument(
+        "--reasoning",
+        default="",
+        help="thinking control: 'off' asks for it disabled, 'low'/'medium'/'high' "
+        "set an effort. Omitted means the model's own default",
     )
     parser.add_argument(
         "--limit",
@@ -332,6 +426,45 @@ def main(argv: list[str] | None = None) -> int:
     if not config.paths.db_path.exists():
         print(f"no catalogue at {config.paths.db_path}. Run the ingest first.")
         return 2
+
+    hosted: HostedArm | None = None
+    meter: SpendMeter | None = None
+    if args.agent_backend == "openrouter":
+        if not args.agent_model:
+            print("--agent-backend openrouter needs --agent-model, e.g. qwen/qwen3-32b")
+            return 2
+        # Checked here rather than at the first model call, which lands after
+        # the encoder warm and the target sampling: failing a paid run several
+        # minutes in, on a missing environment variable, wastes the setup and
+        # reads like a crash rather than a precondition.
+        if not os.environ.get(API_KEY_ENV):
+            print(
+                f"--agent-backend openrouter needs {API_KEY_ENV} in the environment.\n"
+                "  export it in this shell; do not put it in a tracked file."
+            )
+            return 2
+        reasoning = None
+        if args.reasoning == "off":
+            reasoning = {"enabled": False}
+        elif args.reasoning:
+            reasoning = {"effort": args.reasoning}
+        hosted = HostedArm(
+            model=args.agent_model,
+            talker_model=args.talker_model or args.agent_model,
+            providers=tuple(p.strip() for p in args.provider.split(",") if p.strip()),
+            temperature=None if args.no_temperature else 0.0,
+            reasoning=reasoning,
+        )
+        meter = SpendMeter(args.max_spend)
+        if not hosted.providers:
+            print(
+                "\n  WARNING: no --provider pinned. One OpenRouter model name routes to\n"
+                "  several upstreams at several quantisations, so this run is not\n"
+                "  reproducible and nothing will error to tell you. Fine for a smoke\n"
+                "  test, wrong for a measurement."
+            )
+        print(f"\nhosted arm: {hosted.model} (talker {hosted.talker_model})")
+        print(f"  spend ceiling: ${args.max_spend:.2f}, enforced at the router")
 
     attributes = load_attributes(config)
     tools = CatalogueTools.for_model(config, spec)
@@ -389,8 +522,23 @@ def main(argv: list[str] | None = None) -> int:
             shopper_model=shopper_model,
             agent_backend=args.agent_backend,
             menu_order=MENU_ORDERS[args.menu],
+            hosted=hosted,
+            meter=meter,
         )
     )
+
+    if meter is not None:
+        print(
+            f"\nhosted spend: ${meter.spent_usd:.4f} of the ${meter.ceiling_usd:.2f} "
+            f"ceiling, over {meter.calls} calls"
+        )
+        served = ", ".join(f"{name} x{n}" for name, n in sorted(meter.providers.items()))
+        print(f"  served by: {served or 'provider not reported'}")
+        if len(meter.providers) > 1:
+            print(
+                "  WARNING: more than one upstream served this run, so it mixes\n"
+                "  quantisations and is not a single system. Pin --provider."
+            )
 
     headline = (
         "scripted shopper: a floor, not evidence about agents"
@@ -526,7 +674,22 @@ def main(argv: list[str] | None = None) -> int:
             "shopper": args.shopper,
             "shopper_model": shopper_model if args.shopper == "llm" else None,
             "agent_backend": args.agent_backend,
-            "agent_model": config.llm.model if args.agent_backend == "ollama" else "fake",
+            "agent_model": (
+                hosted.model
+                if hosted is not None
+                else config.llm.model
+                if args.agent_backend == "ollama"
+                else "fake"
+            ),
+            # What the hosted arm actually ran, not what it was asked to run:
+            # the pinned provider, the resolved sampling settings and the
+            # dollars spent. A reader who cannot tell which upstream served a
+            # run cannot reproduce it, and a cost nobody recorded is the D59
+            # failure on a run that spends real money.
+            "hosted": hosted.as_dict() if hosted is not None else None,
+            "spend_usd": round(meter.spent_usd, 6) if meter is not None else 0.0,
+            # What actually served the calls, not what was asked for.
+            "providers_seen": dict(meter.providers) if meter is not None else {},
             "variants": names,
         },
         aggregates=all_rows,
