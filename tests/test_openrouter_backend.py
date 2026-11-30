@@ -240,3 +240,38 @@ def test_hosted_arm_can_still_host_the_talker_explicitly(monkeypatch) -> None:  
     thinker, talker = harness.make_backends("openrouter", load_config(), arm)
     assert (thinker.name, talker.name) == ("qwen/qwen3-32b", "qwen/qwen3-14b")
     assert type(talker).__name__ == "OpenRouterBackend"
+
+
+def test_the_banner_names_the_hosted_model_not_the_fake_one() -> None:
+    """A paid run must not announce a fake model.
+
+    The first hosted smoke run printed "agents think with: the fake LLM" while
+    spending real money, because the line branched on ollama-or-else. The run
+    file was correct the whole time; the operator's log was not.
+    """
+    import argparse
+
+    import eval.run_harness as harness
+
+    config = load_config()
+    arm = harness.HostedArm(model="anthropic/claude-sonnet-5.5", talker_model=harness.LOCAL_TALKER)
+    args = argparse.Namespace(agent_backend="openrouter")
+    line = harness.describe_thinker(args, config, arm)
+    assert "anthropic/claude-sonnet-5.5" in line
+    assert "OpenRouter" in line
+    assert "fake" not in line
+    # The talker is local, and the line must say so: it is the one fact that
+    # distinguishes a one-variable scaling arm from a two-variable one.
+    assert config.llm.talker_model in line
+
+
+def test_the_banner_still_names_ollama_and_the_fake_backend() -> None:
+    import argparse
+
+    import eval.run_harness as harness
+
+    config = load_config()
+    ollama = harness.describe_thinker(argparse.Namespace(agent_backend="ollama"), config)
+    assert config.llm.model in ollama and "Ollama" in ollama
+    fake = harness.describe_thinker(argparse.Namespace(agent_backend="fake"), config)
+    assert "fake" in fake

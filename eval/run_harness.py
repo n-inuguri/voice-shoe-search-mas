@@ -100,6 +100,33 @@ class HostedArm:
         }
 
 
+def describe_thinker(args, config, hosted=None) -> str:  # noqa: ANN001
+    """One line naming what the agents actually ran on.
+
+    This printed **"the fake LLM"** for any backend that was not ``ollama``,
+    so the first hosted smoke run announced a fake model while billing a real
+    one, and it printed nothing at all for a V3-only run because it was gated
+    on ``"V1" in args.variants``. The run file was right throughout; only the
+    line a person reads while the run is in flight was wrong.
+
+    That is the D59 and D60 shape for the third time: the system does the right
+    thing and the reporting says otherwise. It matters more here than there,
+    because this line is the operator's evidence about where the money went.
+    """
+    if args.agent_backend == "openrouter":
+        if hosted is None:
+            return "openrouter, but no arm was built (this is a bug)"
+        talker = (
+            f"local {config.llm.talker_model}"
+            if hosted.talker_model == LOCAL_TALKER
+            else hosted.talker_model
+        )
+        return f"{hosted.model} via OpenRouter, talker {talker}"
+    if args.agent_backend == "ollama":
+        return f"{config.llm.model} via Ollama (D26), talker {config.llm.talker_model}"
+    return "the fake LLM (echoes the utterance back as a query)"
+
+
 def make_backends(backend: str, config, hosted: HostedArm | None = None):  # noqa: ANN001, ANN201
     """``(thinker, talker)`` for a backend name, built once so three call sites
     cannot drift apart.
@@ -521,13 +548,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"shopper: {shopper_model} via Ollama (D8: a different family from the system's)")
     else:
         print("shopper: scripted (deterministic, no model calls)")
-    if "V1" in args.variants or "V2" in args.variants:
-        print(
-            f"agents think with: {config.llm.model} via Ollama (D26)"
-            + (f", talker {config.llm.talker_model}" if "V2" in args.variants else "")
-            if args.agent_backend == "ollama"
-            else "agents think with: the fake LLM (echoes the utterance back as a query)"
-        )
+    print("agents think with: " + describe_thinker(args, config, hosted))
 
     traces: list[Tracer] = []
     sessions = asyncio.run(
