@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from shoesearch.config import load_config  # noqa: E402
 from shoesearch.llm.openrouter import (  # noqa: E402
     OpenRouterBackend,
     OpenRouterError,
@@ -207,3 +208,35 @@ def test_post_sends_the_key_as_a_bearer_header(monkeypatch) -> None:  # noqa: AN
     assert seen["url"].endswith("/chat/completions")
     assert seen["body"]["messages"] == [{"role": "user", "content": "hello"}]
     assert seen["body"]["provider"]["allow_fallbacks"] is False
+
+
+def test_hosted_arm_keeps_the_talker_local_by_default(monkeypatch) -> None:  # noqa: ANN001
+    """A scaling arm moves the reasoner only.
+
+    The run script's own comment said "only the thinker is hosted", and the
+    code did not do that: `talker_model` defaulted to the agent model, so the
+    frontier arm would have put a $10/M model in the role whose whole premise
+    is that it is cheap and fast. V2's measured latency advantage is the thing
+    that arm exists to test, so hosting its talker would have deleted the
+    result and billed for the privilege.
+    """
+    import eval.run_harness as harness
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    config = load_config()
+    arm = harness.HostedArm(model="qwen/qwen3-32b", talker_model=harness.LOCAL_TALKER)
+    thinker, talker = harness.make_backends("openrouter", config, arm)
+    assert thinker.name == "qwen/qwen3-32b"
+    assert talker.name == config.llm.talker_model
+    assert type(thinker).__name__ == "OpenRouterBackend"
+    assert type(talker).__name__ == "OllamaBackend"
+
+
+def test_hosted_arm_can_still_host_the_talker_explicitly(monkeypatch) -> None:  # noqa: ANN001
+    import eval.run_harness as harness
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    arm = harness.HostedArm(model="qwen/qwen3-32b", talker_model="qwen/qwen3-14b")
+    thinker, talker = harness.make_backends("openrouter", load_config(), arm)
+    assert (thinker.name, talker.name) == ("qwen/qwen3-32b", "qwen/qwen3-14b")
+    assert type(talker).__name__ == "OpenRouterBackend"

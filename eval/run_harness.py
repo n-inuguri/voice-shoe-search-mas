@@ -59,6 +59,12 @@ from shoesearch.tracing import Tracer  # noqa: E402
 
 TARGETS_PATH = _ROOT / "eval" / "targets.json"
 
+#: ``--talker-model local`` keeps V2's and V3's talker on the local Ollama
+#: model while the reasoner is hosted, so a scaling arm moves exactly one
+#: variable. The literal is a sentinel rather than a model id; no OpenRouter
+#: model is named "local", and `make_backends` is the only place it is read.
+LOCAL_TALKER = "local"
+
 
 @dataclass(frozen=True)
 class HostedArm:
@@ -68,6 +74,14 @@ class HostedArm:
     fast model speaking while a capable one retrieves, so scaling the talker up
     with the reasoner would change the architecture under test rather than the
     capability under test. The pairing is recorded in the run file either way.
+
+    ``talker_model`` may be :data:`LOCAL_TALKER`, which keeps the talker on the
+    local Ollama model while the thinker is hosted. **That is what a scaling
+    arm wants**, and it is the default here: the question is what a larger
+    *reasoner* does, so the reasoner is the only thing that may change. Hosting
+    the talker too would move two variables at once and, for the frontier arm,
+    would put a $10/M model in the role whose entire premise is that it is
+    cheap and fast, deleting the latency advantage the arm exists to measure.
     """
 
     model: str
@@ -107,13 +121,19 @@ def make_backends(backend: str, config, hosted: HostedArm | None = None):  # noq
         if hosted is None:
             raise ValueError("the openrouter backend needs a HostedArm")
         options = {"temperature": hosted.temperature}
+        thinker = OpenRouterBackend(
+            hosted.model,
+            providers=hosted.providers,
+            options=options,
+            reasoning=hosted.reasoning,
+        )
+        if hosted.talker_model == LOCAL_TALKER:
+            # Mixed on purpose: hosted reasoner, local talker. See HostedArm.
+            from shoesearch.llm.ollama import OllamaBackend
+
+            return thinker, OllamaBackend(config.llm.talker_model, host=config.llm.host)
         return (
-            OpenRouterBackend(
-                hosted.model,
-                providers=hosted.providers,
-                options=options,
-                reasoning=hosted.reasoning,
-            ),
+            thinker,
             OpenRouterBackend(
                 hosted.talker_model,
                 providers=hosted.providers,
@@ -382,8 +402,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--talker-model",
         default="",
-        help="hosted model id for V2's and V3's talker. Defaults to --agent-model, "
-        "but V2's design is a *small* talker beside a capable reasoner, so a "
+        help=f"hosted model id for V2's and V3's talker, or {LOCAL_TALKER!r} (the "
+        "default) to keep it on the local Ollama talker so a scaling arm moves "
+        "exactly one variable. "
+        "V2's design is a *small* talker beside a capable reasoner, so a "
         "scaling arm should set this to the small model of the same family",
     )
     parser.add_argument(
@@ -450,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
             reasoning = {"effort": args.reasoning}
         hosted = HostedArm(
             model=args.agent_model,
-            talker_model=args.talker_model or args.agent_model,
+            talker_model=args.talker_model or LOCAL_TALKER,
             providers=tuple(p.strip() for p in args.provider.split(",") if p.strip()),
             temperature=None if args.no_temperature else 0.0,
             reasoning=reasoning,
