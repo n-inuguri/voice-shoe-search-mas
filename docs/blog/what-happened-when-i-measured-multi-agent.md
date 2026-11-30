@@ -52,6 +52,19 @@ against 35.5 ms to first result.
 Three things make that verdict stronger than "no significant difference", and the second two
 are the reason this post is not three paragraphs long.
 
+> **Added 2026-11-30, and it cuts against this section.** Everything above is a measurement of
+> one 8B model on one laptop. I later ran the same gate once more with only the agents'
+> reasoning model swapped for a frontier one, holding the split, the targets, the seed, the
+> tool menu, the talker and the simulated shopper fixed. **It reversed.** The specialist team
+> beat the single agent by +0.125 on constraint precision@5, 22 paired wins to 6, p=0.0037,
+> where the same comparison on the same sessions locally gives -0.035. It cost 6.1x the money
+> and 4.9x the wait, it is one metric of three, and it ran at one seed on an endpoint that
+> would not let me turn off sampling, so I would not call it settled. But the sentence "the
+> gate failed" needs the qualifier *at this model scale*, and I would rather add it here than
+> let the post keep the tidier version. The criterion that made the reversal readable was
+> written down before the run, which is the same discipline that made the original failure
+> worth reporting.
+
 ---
 
 ## 2. The control that could not fail

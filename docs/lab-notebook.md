@@ -12,6 +12,70 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-30: the negative result does not survive a frontier model, and it costs 6x
+
+- Question: every number in this study is a number about `qwen3:8b` on one laptop, and the
+  obvious objection to D57 is that the literature's positive multi-agent claims are made with
+  much larger models. "Multi-agent does not help" and "multi-agent does not help an 8B model"
+  are different papers. The criterion was fixed in writing before the run, in D40's spirit:
+  **if any multi-agent variant beats V1-full at p < 0.05 under tool parity on an arm above
+  `qwen3:8b`, D57's verdict is model-specific and must be restated as such.**
+- Setup (models, data, seed, commit): `eval/runs/hosted-sonnet-5-5.json`. Held-out split,
+  40 targets x 1 seed (17) x V1-full, V2-full, V3 = 120 sessions, 939 turns. Tool parity
+  (D42) and the shipped menu throughout, so the menu is the same object D56 studied. Thinker
+  `anthropic/claude-sonnet-5.5` through OpenRouter, **provider pinned to `claude-on-aws`**
+  and the pin verified in the run file (2,957 of 2,957 hosted calls served by
+  `Claude Platform on AWS`). **Talker and shopper both stayed local and unchanged**
+  (`qwen3:1.7b`, `llama3.2-vision:11b`), so exactly one thing moved against the local arm.
+  113 minutes, exit 0, **$7.0304 of a $12 ceiling enforced at the router**. Two configuration
+  misses, recorded rather than retuned: the endpoint **rejects `temperature`** and **refuses
+  to disable reasoning** (`400: Reasoning is mandatory for this endpoint`), so it ran at
+  `effort: low` against the local arm's `temperature=0` and thinking off.
+- Result (numbers): **the gate is passed, on one metric of three.** V3 minus V1-full, paired
+  on (target, seed), `eval/hosted_report.py`:
+
+  | metric | V2-full | V3 |
+  |---|---|---|
+  | satisfied@1 | -0.100, 0-4, p=0.1250 | +0.125 [+0.000, +0.250], 6-1, p=0.1250 |
+  | satisfied@5 | +0.000, 2-2, p=1.0000 | +0.075 [-0.050, +0.200], 5-2, p=0.4531 |
+  | constraint precision@5 | +0.005, 10-7, p=0.6291 | **+0.125 [+0.050, +0.200], 22-6, p=0.0037** |
+
+  The precision result **survives Bonferroni over the gate's own six tests** (0.0222) and is
+  **positive in all three bands** (easy +0.169 7-1, medium +0.129 9-3, hard +0.077 6-2), so
+  it is not one band carrying it. **The same comparison, same 40 targets, same seed, same
+  menu, run locally gives V3 -0.035 (9-12, p=0.6636): the sign flips with the model and
+  nothing else.** V2-full separates on nothing, in either arm.
+  **What it costs:** V3 spent **$5.6112 of the $7.0304** ($0.1403 a session against V1-full's
+  $0.0230), at **7.45 model calls a turn** against V1-full's exactly 2.00, and **13,767 ms a
+  turn against 2,808**. Measured from the trace spans, not apportioned. **The mechanism is the
+  critic loop**: `v3_retrieval` runs 2.65 times a turn, each retry forced by `v3_critic`. The
+  identical loop ran locally and bought nothing, so what changed is the quality of the retry.
+  **The D49/D56 rider, answered both ways.** Capability does move tool choice unaided: hosted
+  V1-full takes `search_relevance` to **57.1% of refinements (8 of 14)** from local's 15.4%
+  (6 of 39), menu untouched and nothing reworded. **But V3 still picks it 0 of 238
+  refinements, exactly as local's 0 of 248.** A tool named in the prompt beats a tool moved up
+  the menu (D56) and beats a better model too. Separately, V1-full **refines much less often**
+  hosted, 14 of 318 turns (4.4%) against 39 of 294 (13.3%), while choosing better when it does.
+  **An apparatus check that passed:** the recorded spend reconciles **exactly** to the
+  published $2/$10 per million over 1,307,814 input and 441,478 output tokens, so P2's cost
+  accounting is right and OpenRouter took no markup.
+  **An apparatus fault that did not:** traces were written to `traces-{split}.jsonl`, keyed by
+  split alone, so **every run on a split deleted the previous run's spans without saying so**.
+  The held-out batch ran one variant per invocation, so five variants' traces were destroyed
+  in turn and this arm overwrote the survivor. No published number ever came from the trace
+  file, which is the only reason it cost nothing. Fixed: `trace_path_for` names the file after
+  the run file (`eval/run_harness.py`), with a test. **Nineteenth apparatus fault against one
+  product bug.**
+- What it means / next step: **D57 is restated as model-specific (D62), not withdrawn.** Its
+  measurement stands for `qwen3:8b`; the sentence it licensed does not generalise. Three
+  things keep the claim honest and all three belong in the report: it is **one metric of
+  three**, it is **one seed at n=40** on an endpoint that **cannot be made deterministic**, and
+  it costs **6.1x the money and 4.9x the wait**. The plan called for a scaling curve and this
+  is one point, which is the thing a curve exists to avoid: the next arm, in a different family
+  or at a different size, either reproduces the reversal or does not. Three seeds here is ~$21,
+  inside the 100 USD cap, and is the owner's call. **Spend to date: $8.16 of 100 USD**, the
+  project's first non-zero spend ($1.13 on smokes that found four defects, $7.03 on the arm).
+
 ## 2026-11-30: the shopper is not a vision model, and D34 blamed the model for the prompt
 
 - Question: the owner objected that `llama3.2-vision:11b` as the simulated shopper invites a

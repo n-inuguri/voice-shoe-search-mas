@@ -100,6 +100,18 @@ class HostedArm:
         }
 
 
+def trace_path_for(out: Path) -> Path:
+    """Where a run's spans go: beside its run file and named after it.
+
+    Keyed by split alone, as it was until 2026-11-30, every run on a split
+    deleted the previous one's spans without saying so. The held-out batch ran
+    one variant per invocation, so five variants' traces were destroyed in turn
+    and the hosted arm then overwrote the survivor. No published number came
+    from the trace file, which is the only reason this cost nothing.
+    """
+    return out.parent / f"traces-{out.stem}.jsonl"
+
+
 def describe_thinker(args, config, hosted=None) -> str:  # noqa: ANN001
     """One line naming what the agents actually ran on.
 
@@ -692,8 +704,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(f"       fully serialised ({concurrency:.2f}x concurrency)")
+    out = args.out or (_ROOT / "eval" / "runs" / f"harness-{args.split}.json")
     if traces:
-        trace_path = _ROOT / "eval" / "runs" / f"traces-{args.split}.jsonl"
+        trace_path = trace_path_for(out)
         trace_path.unlink(missing_ok=True)
         for tracer in traces:
             tracer.to_jsonl(trace_path)
@@ -701,7 +714,6 @@ def main(argv: list[str] | None = None) -> int:
         print("\n  one example trace:")
         print("\n".join("    " + line for line in traces[-1].tree().split("\n")))
 
-    out = args.out or (_ROOT / "eval" / "runs" / f"harness-{args.split}.json")
     save_run(
         out,
         [s for name in names for s in sessions[name]],

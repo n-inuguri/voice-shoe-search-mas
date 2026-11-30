@@ -409,3 +409,21 @@ def test_a_targets_file_written_before_rebanding_still_loads() -> None:
         Target(item_id="x", neighbour_density=0.5, band="easy", attributes={}).constraint_matches
         == 0
     )
+
+
+def test_traces_are_named_after_the_run_file_not_the_split():
+    """Two arms on one split must not overwrite each other's spans.
+
+    Keyed by split, the held-out batch destroyed five variants' traces in turn
+    and the hosted arm overwrote the sixth.
+    """
+    from pathlib import Path
+
+    from eval.run_harness import trace_path_for
+
+    local = trace_path_for(Path("eval/runs/heldout-V3.json"))
+    hosted = trace_path_for(Path("eval/runs/hosted-sonnet-5-5.json"))
+    assert local.name == "traces-heldout-V3.jsonl"
+    assert hosted.name == "traces-hosted-sonnet-5-5.jsonl"
+    assert local != hosted
+    assert local.parent == Path("eval/runs")

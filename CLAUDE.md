@@ -204,8 +204,10 @@ Four things M3 established, in the order they matter:
    Running total: **fifteen against one genuine product bug.** *(Corrected 2026-11-28: this
    said twelve, which does not reconcile with its own components. M2 contributed ten apparatus
    faults plus D44, which is the product one; M3 added five; 10 + 5 = 15. M4 has since added
-   two (D59, D60) and one more on 2026-11-30 (the shopper prompt's worked example, D61),
-   so the count at the time of writing is **eighteen against one**. An
+   two (D59, D60) and two more on 2026-11-30 (the shopper prompt's worked example, D61, and
+   the trace file keyed by split alone, which silently deleted every earlier run's spans,
+   found by the hosted arm, D62), so the count at the time of writing is
+   **nineteen against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 
@@ -338,7 +340,25 @@ Must:
 - [ ] Lab-notebook entries as results land
 
 Stretch:
-- [ ] Hosted reference run against a frontier model, inside a 30 USD sub-cap
+- [x] Hosted reference run against a frontier model, inside a 30 USD sub-cap
+      (done 2026-11-30, and **it reverses the project's headline negative result**:
+      `eval/runs/hosted-sonnet-5-5.json`, 40 held-out targets x 1 seed x V1-full/V2-full/V3
+      = 120 sessions with `anthropic/claude-sonnet-5.5` as the thinker through OpenRouter,
+      provider pinned, **talker and shopper both still local so exactly one thing moved**.
+      **V3 beats V1-full by +0.125 constraint precision@5, 22-6 paired, p=0.0037**, which
+      survives Bonferroni over the gate's six tests and is positive in all three bands,
+      where the identical comparison on the same 40 sessions locally gives -0.035
+      (9-12, p=0.6636). The criterion fixed before the run says D57 is **model-specific**
+      and must be restated, so it is (D62). **The win costs 6.1x the money and 4.9x the
+      wait** (V3 $5.61 of the $7.03, 7.45 calls a turn against 2.00, 13,767 ms against
+      2,808), and it is one metric of three at one seed on an endpoint that **rejects
+      `temperature` and refuses to disable reasoning**, so it is a scale boundary shown to
+      exist rather than located. The D49/D56 rider is answered both ways: capability moves
+      V1-full's `search_relevance` share to 57.1% of refinements from 15.4% with the menu
+      untouched, but **V3 still picks it 0 of 238**, so a tool named in the prompt beats a
+      better model too. **Spend: $7.03 on the arm plus $1.13 on smokes = $8.16 of the 100
+      USD cap, the project's first non-zero spend.** `eval/hosted_report.py` reads the run
+      files at render time, as D53 requires)
 - [x] Settle D49 with a session run: does the better tool distribution actually score better?
       (done 2026-11-27: **no, and the menu does not change.** 240 sessions on dev, both arms
       differing only in the order of the tool menu. The control reproduces D48 exactly on an
