@@ -12,6 +12,47 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-28: the router's hidden cost, found by drawing the charts
+
+- Question: M4's analysis items. Tables and charts for H1 to H6, and the technical report's
+  first draft. Nothing here was meant to be a new result.
+- Setup (models, data, seed, commit): `eval/figures.py` (matplotlib 3.11.2, added as a dev
+  dependency), one figure per hypothesis into `docs/report/figures/`, every value read from
+  `eval/runs/*.json` at render time. `eval/failure_labels.py` re-run over the five held-out
+  runs, 600 sessions and 4,382 turns.
+- Result (numbers):
+  - **The false-claim detector had been excluding V4 by a name prefix.** FM-2.6 applied to
+    `("V0", "V1")` and V4 matches neither, so its rate printed as `n/a` through M3 and M4.
+    V4 owns no talker: every turn is delegated to V0 or V1, **both of which describe
+    results**. Measured, held out: **V0 12.2%, V1 4.4%, V4 8.6%** of turns carry a false
+    attribute claim.
+  - **It is a finding, not a correction.** V4's rate is a mixture of its branches: it routes
+    **42.1%** of turns to V0 and 57.9% to V1, predicting **7.7%** against **8.6%** measured.
+    So V4 holds V1's accuracy at 65% of its latency **while roughly doubling V1's rate of
+    false statements**, because half its turns run V0's reply path. D54 understated V4's cost
+    in a dimension it never looked at. D60.
+  - **The data had contradicted the label all along**: the same report prints V4 restating the
+    request on 0.4% of turns, beside V0's 0.0% and V1's 0.9%, against V2's 16.2% and V3's
+    16.1%. V4 was grouped with the talker variants while behaving nothing like them.
+  - **Step repetition replicates**: V0 returns a byte-identical page on **56.6%** of held-out
+    turns against the dev split's 55.5%, which is the failure V4's classifier predicts. V3 is
+    lowest at 2.7% against V1's 8.5%, still the one mode where the specialist team leads.
+  - **Two figure claims were wrong before they were checked, both mine.** A subtitle asserted
+    V1-full's hard band as 0.513; it is **0.436**, and V3 is nominally *ahead* on hard
+    (0.462, +0.026, 5-4, p=1.0000), which is H4's predicted shape. And H5's rates were
+    typed into the script rather than read, so the figure now calls the labeller. Both are
+    the D53 class: a number correct nowhere, typed from memory beside numbers that were read.
+  - **The apparatus tally does not reconcile.** CLAUDE.md records "twelve against one" at
+    M3's close, but M2 contributed ten apparatus faults plus D44 (the product one) and M3
+    added five, which is **fifteen**. With D59 and D60 the count is **seventeen against one**.
+    Corrected in place.
+- What it means / next step: drawing a chart is a different act from reading a table, and it
+  caught three things the tables did not: an excluded variant, an invented number and a
+  tally that did not add up. The report's section 6 is on the apparatus, and it had to
+  flag its own count mid-draft. **The charts and tables now both regenerate from the run
+  files**, which is D53's standing revisit condition, so the citation-error class is closed
+  structurally rather than by vigilance.
+
 ## 2026-11-28: D40's gate fails again with the ceiling gone, and that discharges the caveat
 
 - Question: M2's gate failed with a caveat attached to it, *not measurable here*, because

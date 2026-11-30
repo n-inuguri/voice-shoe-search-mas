@@ -67,8 +67,18 @@ likely to be measuring nothing. I had the explanation ready before the number ar
 is how it slipped past.
 
 That tool-parity change produced a second result I did not expect. Giving the single agent
-*more* tools made it **worse**: 0.967 satisfied@5 with two tools against 0.900 with four, and
-0-4 on paired sessions. Hold that thought for section 4.
+*more* tools appeared to make it **worse**: 0.967 satisfied@5 with two tools against 0.900
+with four, and 0-4 on paired sessions. Hold that thought for section 4.
+
+> **Correction, added after the held-out run.** That result did not replicate, and I am
+> leaving the claim above standing rather than quietly deleting it. On sixty dev sessions the
+> four-tool agent looked worse, but 0-4 out of 60 carries p=0.125, and the word *worse* was
+> doing work the number could not support. Re-run on 120 held-out sessions, the two are
+> **level**: +0.000 at k=1 (6-6), +0.017 at k=5 (3-1, p=0.6250), -0.000 on constraint
+> precision (15-17, p=0.8601). The extra tools are not harmful, they are simply useless, and
+> they cost 339 ms a turn. The decision to ship two tools stands; the reason I gave for it
+> was wrong. I had a tidy story (more choices, worse choosing) and an underpowered number
+> that agreed with it, which is the cheapest way there is to be confidently wrong.
 
 ---
 
@@ -152,15 +162,30 @@ first. That is the whole of the zero.
 
 So **"the agents cannot choose" becomes "the menu could not be chosen from"**, and it is the
 same wall as the tool-parity result in section 2 seen from the other side. There, adding tools
-made the single agent worse. Here, adding the best tool available changed nothing. Both say
+bought the single agent nothing. Here, adding the best tool available changed nothing. Both say
 these agents cannot tell which instrument a turn calls for, and the fix is not a better
 instrument.
 
-One honest caveat, which is why I have not yet shipped the reordered menu as an improvement:
+One honest caveat, which is why I did not ship the reordered menu as an improvement:
 **nothing here shows that a better distribution scores better.** There is no oracle saying
 which refinement tool a given turn deserves. The arms establish that the picks are an artefact
-of presentation, not that fixing the presentation helps accuracy. Claiming the win now would
-be the same error as section 6 below, one level up.
+of presentation, not that fixing the presentation helps accuracy. Claiming the win then would
+have been the same error as section 6 below, one level up.
+
+> **Resolved, after this post first went up.** I ran the session the caveat asked for: 240
+> sessions, two arms differing only in the order of the menu. The distribution moved exactly
+> as the probe predicted, the strategy going from 8 picks to 40 and from 22% to 58% of
+> refinements. **No metric separated.** satisfied@1 -0.067, satisfied@5 +0.017, constraint
+> precision -0.020, none of them distinguishable from zero, at identical cost. So the menu
+> stays as it shipped, and the caveat turned out to be the whole of it: presentation decides
+> what these agents reach for, and what they reach for did not decide the outcome.
+>
+> The specialist team was stranger. The reorder never reached it at all: it picked the
+> strategy **0 times out of 374 refinements** with the tool sitting third, exactly as it had
+> with it sitting fifth. Its retrieval prompt names the two competing tools in its guidance
+> line and uses one of them in its worked example, and `search_relevance` appears nowhere
+> except in the rendered menu. **A tool named in the prompt beats a tool moved up the menu.**
+> The zero in this section has two causes, and only one of them is position.
 
 If you are deciding whether to build multi-agent, this is the shape I would look for first.
 **Before adding coordination, check whether your agent can already choose sensibly among the

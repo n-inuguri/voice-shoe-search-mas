@@ -47,7 +47,8 @@ web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
 experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
-docs/             architecture/, blog/, decisions.md, plan.md, licenses.md, lab-notebook.md
+docs/             architecture/, blog/, report/, decisions.md, plan.md, licenses.md,
+                  lab-notebook.md
 tests/
 ```
 
@@ -200,7 +201,12 @@ Four things M3 established, in the order they matter:
    faults to M2's eleven: three wrong MAST detectors, three citation errors where a figure was
    right at its source and wrong where it was quoted (D53), a milestone checklist that asserted
    a decision superseded four days earlier, and three separate defects inside one gate (D55).
-   Running total: **twelve against one genuine product bug.**
+   Running total: **fifteen against one genuine product bug.** *(Corrected 2026-11-28: this
+   said twelve, which does not reconcile with its own components. M2 contributed ten apparatus
+   faults plus D44, which is the product one; M3 added five; 10 + 5 = 15. M4 has since added
+   two (D59, D60), so the count at the time of writing is **seventeen against one**. An
+   arithmetic error in the tally of errors, found while drafting the technical report, which
+   is itself the pattern this line exists to record.)*
 
 Carried into M4 from M3:
 - **D12, the Azure hosting option**, deferred by the owner 2026-11-27 with the groundwork done.
@@ -310,18 +316,24 @@ Must:
       variants, **zero overlap with dev**, bands 13/14/13, 8h05m on Metal, every exit 0,
       zero cloud spend. `eval/runs/heldout-*.json`, one file per variant so an interrupted
       batch loses only the variant in flight)
-- [~] Analysis with confidence intervals; tables and charts for H1 to H6
-      (tables done 2026-11-28: `eval/heldout_report.py` prints every comparison with a
-      paired bootstrap CI and an exact sign test, from the run files rather than by hand,
-      which is D53's standing revisit condition. **Charts are not done**: no plotting
-      library is installed)
+- [x] Analysis with confidence intervals; tables and charts for H1 to H6
+      (done 2026-11-28. Tables: `eval/heldout_report.py`, every comparison with a paired
+      bootstrap CI and an exact sign test. Charts: `eval/figures.py`, one figure per
+      hypothesis into `docs/report/figures/`, matplotlib added as a dev dependency. **Both
+      read the run files at render time rather than quoting prose**, which is D53's standing
+      revisit condition. Writing them surfaced two apparatus faults: V4's cost reading 0
+      (D59) and V4 excluded from the false-claim detector by a name prefix, whose measured
+      rate of 8.6% is the strongest caveat on the router (D60))
 - [ ] **Decision gate: D12, the Azure hosting option**, deferred from M3. The fact that
       decides most of it is already established: `qwen3:8b` is **not** available as a
       serverless pay-per-token model, so managed endpoints would demo a different system
       from the one measured. A T4 VM (~0.53 USD/hour) runs the real models for ~5 USD of
       demo use, and either way the Azure demo cannot be a latency demo, since a T4 is not
       this machine's Metal. Spend stays 0 of the 100 USD cap until this is decided
-- [ ] Technical report outline and first draft
+- [x] Technical report outline and first draft (done 2026-11-28:
+      `docs/report/technical-report.md`, eight sections plus two appendices, every figure
+      and table regenerated from the run files. Section 6 is on the apparatus, which is
+      where the count was found not to reconcile and was corrected)
 - [ ] Lab-notebook entries as results land
 
 Stretch:

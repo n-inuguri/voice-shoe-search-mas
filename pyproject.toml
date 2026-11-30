@@ -72,3 +72,8 @@ known-first-party = ["shoesearch", "eval"]
 [tool.uv]
 # Keep the resolver from pulling CUDA builds on macOS.
 environments = ["sys_platform == 'darwin'"]
+
+[dependency-groups]
+dev = [
+    "matplotlib>=3.11.2",
+]

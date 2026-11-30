@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from eval.failure_labels import (  # noqa: E402
     BY_CODE,
+    DESCRIBES_RESULTS,
     TurnView,
     disobey_role_specification,
     disobey_task_specification,
@@ -216,3 +217,25 @@ def test_a_session_that_never_succeeded_is_not_labelled_for_overrunning() -> Non
     }
     labels = label_session(session, lambda ids: {k: PAGE[k] for k in ids if k in PAGE}, VOCABULARY)
     assert labels.counts["FM-1.5"] == 0
+
+
+def test_fm_2_6_applies_to_every_architecture_that_describes_results() -> None:
+    """V4 was missing, so its false-claim rate printed as n/a for two milestones.
+
+    V4 owns no talker: every turn is delegated to V0 or V1, and both describe
+    what was found, so V4's reply is a description and can be false about the
+    page. The applicability test was a name prefix and V4 did not match it.
+    """
+    mode = BY_CODE["FM-2.6"]
+    assert mode.applicable("V0")
+    assert mode.applicable("V1")
+    assert mode.applicable("V4")
+    assert not mode.applicable("V2-full")
+    assert not mode.applicable("V3")
+
+
+def test_describes_results_matches_the_variants_that_speak_after_retrieval() -> None:
+    """The talker variants are the exception, and V4 is not one of them."""
+    assert "V4" in DESCRIBES_RESULTS
+    assert all(name.startswith(DESCRIBES_RESULTS) for name in ("V0", "V1", "V1-full", "V4"))
+    assert not any(name.startswith(DESCRIBES_RESULTS) for name in ("V2-full", "V3"))

@@ -95,6 +95,8 @@ Both print their baselines next to every number, because none of these figures c
 - `docs/decisions.md`: decision log, including what is still only proposed
 - `docs/plan.md`: milestones and deadlines
 - `docs/lab-notebook.md`: dated findings, which feed the blog posts and the technical report
+- `docs/report/technical-report.md`: the technical report, with figures regenerated from
+  the run files by `eval/figures.py`
 - `docs/licenses.md`: dataset and model licenses
 - `docs/claude-code-kickoff.md`: the prompt that started the first build session
 
@@ -108,7 +110,8 @@ web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
 experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
-docs/             architecture/, blog/, decisions.md, plan.md, licenses.md, lab-notebook.md
+docs/             architecture/, blog/, report/, decisions.md, plan.md, licenses.md,
+                  lab-notebook.md
 tests/
 ```
 

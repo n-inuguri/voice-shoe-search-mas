@@ -110,6 +110,19 @@ class Mode:
         return any(architecture.startswith(prefix) for prefix in self.applies_to)
 
 
+#: Architectures whose reply *describes what was found*, which is the property
+#: FM-2.6 and the speak-order observation both turn on.
+#:
+#: **V4 belongs here and was missing from it.** It owns no talker: every turn is
+#: delegated to V0 or V1, and both of those describe results, so V4's reply is a
+#: description like theirs. The test was a name prefix, V4 did not match, and the
+#: consequence was that **V4's false-claim rate was printed as n/a rather than
+#: measured** and V4 was described as speaking before retrieval. Its own numbers
+#: contradicted that: V4 restates the request on 0.4% of turns, beside V0's 0.0%
+#: and V1's 0.9% against V2's 16.2% and V3's 16.1%.
+DESCRIBES_RESULTS: tuple[str, ...] = ("V0", "V1", "V4")
+
+
 #: The fourteen, in the paper's order. ``applies_to`` is about the *system*,
 #: ``undetectable`` about the *trace*; a mode can be applicable and still
 #: unmeasurable, which is the honest answer for three of them.
@@ -146,7 +159,7 @@ MODES: tuple[Mode, ...] = (
         "FM-2.6",
         "reasoning-action mismatch",
         "inter-agent misalignment",
-        applies_to=("V0", "V1"),
+        applies_to=DESCRIBES_RESULTS,
         # V2 and V3 speak *before* retrieving and are told they have no
         # results, so their one utterance per turn is intent, not description.
         # Scoring it against the page would be a category error, not a
@@ -500,7 +513,7 @@ def report(labelled: list[SessionLabels]) -> None:
         echo = sum(s.counts["echo"] for s in sessions)
         when = (
             "after results (describes them)"
-            if name.startswith(("V0", "V1"))
+            if name.startswith(DESCRIBES_RESULTS)
             else "before results (states intent)"
         )
         rate = 100 * echo / turns
