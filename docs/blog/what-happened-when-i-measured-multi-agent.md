@@ -22,6 +22,14 @@ rules-and-keywords pipeline with no model in it; **V1**, a single agent with ret
 different model family pursues a hidden target it is never shown. Everything runs locally on
 one laptop.
 
+That shopper is the measuring instrument, so it gets measured too. It asks for something its
+own hidden target does not have on 2.7% of turns, which is how fast the ground truth drifts
+underneath every number below. Three cheaper stand-ins have been tried against it; the most
+recent one passed and was still not adopted, because swapping it would have put the earlier
+results on a different instrument from the later ones. The run that established that also
+found the shopper's prompt had been teaching smaller models to ask for zippers, which is the
+sort of thing you only find by pointing the apparatus at itself.
+
 ---
 
 ## 1. The gate failed

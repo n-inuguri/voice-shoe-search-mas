@@ -12,6 +12,67 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-11-30: the shopper is not a vision model, and D34 blamed the model for the prompt
+
+- Question: the owner objected that `llama3.2-vision:11b` as the simulated shopper invites a
+  reader to ask why a vision model does a language-only task. The objection is correct on the
+  fact: `LLMShopper.react` sends a text-only prompt and `OllamaBackend` has no image path, so
+  the vision tower is never invoked. Two text-only replacements had been tested and rejected
+  (D32 `llama3.2:3b`, D34 `mistral:7b`), **but neither comparison controlled for size**, and
+  D32's own revisit condition named the missing arm and nobody ran it.
+- Setup (models, data, seed, commit): `experiments/shopper_candidates.py`, 20 dev targets
+  per arm, V0 as the assistant so no agent model call confounds the shopper's, seed 17,
+  `qwen3:8b` uninvolved. Five arms, 482 turns, all local, zero spend. Bar fixed in the
+  docstring before the run: asks for a closure the hidden target does not have on <= 5% of
+  turns. Transcripts saved to `eval/runs/shopper-probe.json` **before anything is scored**,
+  and every number below is `--rescore` reading that file, not the console output of the run.
+- Result (numbers):
+
+  | arm | as registered | common closures only | s/turn | flagged |
+  |---|---|---|---|---|
+  | `llama3.2-vision:11b` (incumbent) | 7/110 (6.4%) | **3/110 (2.7%)** | 1.4 | Adjustable x4, Buckle x2, Elastic Gore x1 |
+  | `llama3.1:8b` | **1/136 (0.7%)** | **1/136 (0.7%)** | 1.1 | Buckle x1 |
+  | `mistral:7b` as shipped | 17/70 (24.3%) | 17/70 (24.3%) | 1.4 | **Zipper x15**, Lace up x2 |
+  | `mistral:7b` neutral example | **1/91 (1.1%)** | 1/91 (1.1%) | 1.4 | Lace up x1 |
+  | `mistral:7b` constraint line | 7/75 (9.3%) | 7/75 (9.3%) | 1.4 | **Zipper x7** |
+
+  - **The incumbent is clean, and D34's 2.1% reproduces.** Four of its seven flags are
+    `Adjustable`, a closure held by **one item in 50,066**: "a strap I can adjust" describes a
+    property, it does not request that item. Excluding closure values under 50 items gives
+    **2.7%** against D34's recorded **2.1%**. The floor was chosen after the run and is
+    declared as such; it sits in a real gap in the distribution (T-Strap 28, then Snap 70) and
+    both columns are printed so a reader can disagree and still have the number.
+  - **The zipper was in the prompt, not the model.** **15 of `mistral:7b`'s 17 flags are
+    Zipper**, and `REACT_PROMPT`'s worked example is
+    `{"done": "no", "say": "something I can zip up"}`. Replacing that example with a
+    content-free placeholder, nothing else changed, takes it **24.3% to 1.1%**, Fisher exact
+    two-sided **p=0.0000024**.
+  - **D34's own hypothesis is the weaker one.** Its constraint line ("do not ask for a feature
+    that is not on that list") reaches only **9.3%**, is separated from the example fix
+    (**p=0.0234**), and **all 7 survivors are still Zipper**. It suppresses the symptom
+    without removing the cause. The incumbent never copies the example at all, which is why
+    this hid for a week: the defect only bites a model small enough to copy the example's
+    content instead of its form.
+  - **The size-matched candidate clears the bar and is not separated from the incumbent.**
+    `llama3.1:8b` is text-only, 4.9 GB against 7.8, 1.1 s/turn against 1.4, and drifts on
+    1 of 136 turns. Against the incumbent's cleaned 2.7%, **p=0.327**: the honest claim is
+    *no worse*, not *better*. It also named a brand once in 136 turns ("a pair of canvas
+    Converse"), which is D32's failure mode appearing as a rare lapse rather than a
+    systematic one. The incumbent named none.
+- What it means / next step: **the kept-on-size story is retired and the write-up changes.**
+  The incumbent won D32 and D34 on parameters, not on modality, and a text-only equal exists;
+  the reason to keep it is now that nothing separates them while switching costs ~8 h of
+  re-runs and would leave M1 to M3 on a different instrument from M4. The owner kept it on
+  those grounds (D61), so **no published number moves**. `technical-report.md` section 3.1
+  now says the vision weights are never invoked and why the model was chosen anyway, and
+  section 7 carries the probe. **The prompt example is left as shipped**: fixing it would
+  change the measuring instrument mid-study for a defect the incumbent demonstrably does not
+  have, and it is recorded with a revisit condition instead.
+  **Apparatus faults now eighteen against one genuine product bug** -- this one belongs to
+  the measurement twice over, since the probe's own first detector scored all five slots and
+  reported the incumbent at 44.1% against its own recorded 2.1%, caught only because the
+  control arm existed to reproduce D34 and visibly did not.
+
 ## 2026-11-28: the router's hidden cost, found by drawing the charts
 
 - Question: M4's analysis items. Tables and charts for H1 to H6, and the technical report's

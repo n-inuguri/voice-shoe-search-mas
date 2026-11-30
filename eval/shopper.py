@@ -285,6 +285,11 @@ class LLMShopper:
     target: Target
     router: ModelRouter
     seed: int = 17
+    #: The reaction prompt, injectable so an experiment can vary it without
+    #: forking the shopper. Defaults to the shipped one, so every run already
+    #: on disk and every future run that does not ask for a variant is
+    #: unaffected.
+    react_prompt: str = REACT_PROMPT
     #: What has been said out loud, for the prompt and for the record.
     said: list[str] = field(default_factory=list)
     fallbacks: int = 0
@@ -332,7 +337,7 @@ class LLMShopper:
 
     def react(self, shown: Sequence[str], attributes: dict[str, ItemAttributes]) -> str | None:
         response = self.router.complete(
-            REACT_PROMPT.format(
+            self.react_prompt.format(
                 wanted=self._wanted(),
                 said="\n".join(f"- {s}" for s in self.said) or "- nothing yet",
                 shown=describe_shown(shown, attributes),

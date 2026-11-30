@@ -204,7 +204,8 @@ Four things M3 established, in the order they matter:
    Running total: **fifteen against one genuine product bug.** *(Corrected 2026-11-28: this
    said twelve, which does not reconcile with its own components. M2 contributed ten apparatus
    faults plus D44, which is the product one; M3 added five; 10 + 5 = 15. M4 has since added
-   two (D59, D60), so the count at the time of writing is **seventeen against one**. An
+   two (D59, D60) and one more on 2026-11-30 (the shopper prompt's worked example, D61),
+   so the count at the time of writing is **eighteen against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 
