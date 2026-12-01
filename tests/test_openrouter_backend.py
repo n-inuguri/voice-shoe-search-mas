@@ -112,12 +112,15 @@ def test_reasoning_is_sent_only_when_configured() -> None:
 
 def test_resolved_options_reports_what_the_arm_actually_sends() -> None:
     """What each arm really ran is a result, not a detail (D24's discipline)."""
-    arm = backend(providers=("DeepInfra",), reasoning={"effort": "low"})
+    arm = backend(providers=("DeepInfra",), reasoning={"effort": "low"}, retries=5)
     assert arm.resolved_options == {
         "model": "qwen/qwen3-32b",
         "providers": ["DeepInfra"],
         "temperature": 0.0,
         "reasoning": {"effort": "low"},
+        # How patient the arm was with a busy pool. Part of what it ran, so
+        # it belongs here with the rest (2026-12-01).
+        "retries": 5,
     }
 
 
@@ -275,3 +278,89 @@ def test_the_banner_still_names_ollama_and_the_fake_backend() -> None:
     assert config.llm.model in ollama and "Ollama" in ollama
     fake = harness.describe_thinker(argparse.Namespace(agent_backend="fake"), config)
     assert "fake" in fake
+
+
+# --- waiting out a busy pool (2026-12-01) -----------------------------------
+
+
+class _Flaky:
+    """A ``_post_once`` stand-in that fails a fixed number of times first."""
+
+    def __init__(self, failures: list[OpenRouterError]) -> None:
+        self.failures = list(failures)
+        self.calls = 0
+
+    def __call__(self, path: str, payload: dict) -> dict:
+        self.calls += 1
+        if self.failures:
+            raise self.failures.pop(0)
+        return {"ok": True}
+
+
+def _retrying(**kwargs):  # noqa: ANN003, ANN202
+    """A backend whose backoff does not actually wait."""
+    return backend(backoff_s=0.0, sleep=lambda _s: None, **kwargs)
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504, None])
+def test_a_transient_failure_is_retried_and_then_succeeds(status: int | None) -> None:
+    """429 and 5xx are the pool being busy, not the request being wrong.
+
+    The ladder lost two rungs to exactly this on 2026-12-01, one to a 504 and
+    one to a 429, both after more than an hour of successful calls.
+    """
+    api = _retrying()
+    api._post_once = _Flaky([OpenRouterError("busy", status=status)] * 2)
+    assert api._post("/chat/completions", {}) == {"ok": True}
+    assert api._post_once.calls == 3
+    assert api.retries_used == 2
+
+
+@pytest.mark.parametrize("status", [400, 401, 404, 422])
+def test_a_client_error_is_not_retried(status: int) -> None:
+    """A bad key or a malformed call fails the same way however long you wait."""
+    api = _retrying()
+    api._post_once = _Flaky([OpenRouterError("bad request", status=status)] * 2)
+    with pytest.raises(OpenRouterError):
+        api._post("/chat/completions", {})
+    assert api._post_once.calls == 1
+    assert api.retries_used == 0
+
+
+def test_retries_are_bounded_so_a_dead_provider_still_fails() -> None:
+    """Patience, not persistence: the batch must die if the provider is down."""
+    api = _retrying(retries=3)
+    api._post_once = _Flaky([OpenRouterError("busy", status=429)] * 99)
+    with pytest.raises(OpenRouterError):
+        api._post("/chat/completions", {})
+    assert api._post_once.calls == 4
+    assert api.retries_used == 3
+
+
+def test_a_200_carrying_an_upstream_error_is_retried_on_its_inner_code() -> None:
+    """Rung 1 died on a 504 that arrived with a 200 status.
+
+    The retryable code is the one inside the body, so reading only the HTTP
+    status would have let that failure through as fatal.
+    """
+    api = _retrying()
+    bodies = [
+        {"error": {"message": "Provider timed out after 300354ms", "code": 504}},
+        {"choices": [{"message": {"content": "hi"}}], "usage": {}},
+    ]
+
+    def post_once(path: str, payload: dict) -> dict:
+        body = bodies.pop(0)
+        if "error" in body and not body.get("choices"):
+            detail = body["error"]
+            raise OpenRouterError(json.dumps(detail), status=detail.get("code"))
+        return body
+
+    api._post_once = post_once
+    assert api._post("/chat/completions", {})["choices"]
+    assert api.retries_used == 1
+
+
+def test_the_retry_policy_is_recorded_in_the_run_file() -> None:
+    """A retried call waited through its backoff, so the arm must say so."""
+    assert backend(retries=5).resolved_options["retries"] == 5

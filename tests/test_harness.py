@@ -427,3 +427,23 @@ def test_traces_are_named_after_the_run_file_not_the_split():
     assert hosted.name == "traces-hosted-sonnet-5-5.jsonl"
     assert local != hosted
     assert local.parent == Path("eval/runs")
+
+
+def test_the_partial_file_sits_beside_the_run_and_does_not_shadow_it():
+    """A long hosted arm must leave its finished sessions on disk if it dies.
+
+    Two rungs of the Qwen ladder died at 95/120 and 105/120 sessions on
+    2026-12-01, and because the run file was one write after the last session,
+    both arms were lost entire along with what they had already spent. The
+    suffix keeps the partial out of the reports, which read run files by name.
+    """
+    from pathlib import Path
+
+    from eval.run_harness import partial_path_for, trace_path_for
+
+    out = Path("eval/runs/hosted-qwen3-32b.json")
+    partial = partial_path_for(out)
+    assert partial.name == "hosted-qwen3-32b.partial.json"
+    assert partial.parent == out.parent
+    assert partial != out
+    assert partial != trace_path_for(out)

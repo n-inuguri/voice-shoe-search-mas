@@ -24,7 +24,18 @@ and that is the largest stated limit on the findings.
    measured is the most dangerous default available, is why the field is
    reported separately rather than folded into a total).
 
-3. **What the model actually accepted is recorded, not assumed.** The local
+3. **Transient provider failures are retried, and the retries are counted.**
+   A hosted provider is a shared pool: it rate-limits (429) and times out
+   (504) for reasons that have nothing to do with the request. Without a
+   retry a single such blip aborts the batch, and because the harness writes
+   its run file at the end, the whole arm is lost. Two of the ladder's three
+   rungs died this way on 2026-12-01, at 95/120 and 105/120 sessions. A retry
+   can only turn an aborted run into a completed one: it cannot change what a
+   successful call returned, so the arms stay comparable. ``retries_used`` is
+   recorded all the same, because a retried call waited through its backoff
+   and its ``latency_s`` is therefore not a clean reading of the model.
+
+4. **What the model actually accepted is recorded, not assumed.** The local
    backend sets ``temperature=0`` and thinking off, deliberately, because a
    variant that answers differently each run cannot be compared with anything.
    Several current frontier models reject one or both. Rather than silently
@@ -37,6 +48,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import time
 import urllib.error
 import urllib.request
@@ -51,8 +63,26 @@ DEFAULT_HOST = "https://openrouter.ai/api/v1"
 API_KEY_ENV = "OPENROUTER_API_KEY"
 
 
+#: Statuses that say "the pool is busy", not "the request is wrong". A 429 is
+#: an upstream shared-pool limit and a 5xx is the provider failing; both clear
+#: on their own. Everything else (401, 400, 404) is a defect in the call and
+#: retrying it only wastes time and money.
+TRANSIENT_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504})
+
+
+def is_transient(status: int | None) -> bool:
+    """Whether a failure is worth waiting out. ``None`` means a network error."""
+    return status is None or status in TRANSIENT_STATUSES
+
+
 class OpenRouterError(RuntimeError):
     """A request failed in a way the caller cannot recover from."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        #: The HTTP status, where there was one, so the retry loop can tell a
+        #: busy pool from a malformed request without parsing the message.
+        self.status = status
 
 
 class OpenRouterBackend:
@@ -67,6 +97,9 @@ class OpenRouterBackend:
         providers: tuple[str, ...] = (),
         options: dict[str, Any] | None = None,
         reasoning: dict[str, Any] | None = None,
+        retries: int = 5,
+        backoff_s: float = 4.0,
+        sleep=time.sleep,  # noqa: ANN001 - injected so the tests do not wait
     ) -> None:
         self.name = model
         self.model = model
@@ -83,6 +116,17 @@ class OpenRouterBackend:
         #: Thinking control. ``None`` sends nothing (the model's default).
         #: ``{"enabled": False}`` asks for it off, which only some models obey.
         self.reasoning = reasoning
+        #: How many times a transient failure is waited out before the batch
+        #: is allowed to die. Five attempts with a 4 s base doubles to roughly
+        #: two minutes of patience, which covers the shared-pool blips seen on
+        #: 2026-12-01 without hiding a provider that is genuinely down.
+        self.retries = retries
+        self.backoff_s = backoff_s
+        self._sleep = sleep
+        #: Counted, not swallowed: a retried call waited through its backoff,
+        #: so its latency is not a clean reading of the model. The run file
+        #: records this per arm.
+        self.retries_used = 0
         self._api_key = api_key if api_key is not None else os.environ.get(API_KEY_ENV, "")
         if not self._api_key:
             raise OpenRouterError(
@@ -100,6 +144,7 @@ class OpenRouterBackend:
         }
         if self.reasoning is not None:
             resolved["reasoning"] = self.reasoning
+        resolved["retries"] = self.retries
         return resolved
 
     def _payload(self, prompt: str, **options: object) -> dict[str, Any]:
@@ -146,6 +191,27 @@ class OpenRouterBackend:
         )
 
     def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Send one call, waiting out a busy pool but not a bad request."""
+        for attempt in range(self.retries + 1):
+            try:
+                return self._post_once(path, payload)
+            except OpenRouterError as error:
+                last = error
+                if attempt == self.retries or not is_transient(error.status):
+                    raise
+            # Exponential, with jitter so three variants backing off together
+            # do not synchronise onto the same retry instant.
+            delay = self.backoff_s * 2**attempt * (0.5 + random.random())  # noqa: S311
+            self.retries_used += 1
+            print(
+                f"  openrouter: {last} -- retry {attempt + 1}/{self.retries} "
+                f"in {delay:.0f}s",
+                flush=True,
+            )
+            self._sleep(delay)
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _post_once(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         request = urllib.request.Request(  # noqa: S310 - fixed https scheme above
             f"{self.host}{path}",
             data=json.dumps(payload).encode(),
@@ -160,12 +226,26 @@ class OpenRouterBackend:
                 body = json.loads(response.read().decode())
         except urllib.error.HTTPError as error:  # pragma: no cover - network path
             detail = error.read().decode(errors="replace")[:400]
-            raise OpenRouterError(f"HTTP {error.code} from OpenRouter: {detail}") from error
+            raise OpenRouterError(
+                f"HTTP {error.code} from OpenRouter: {detail}", status=error.code
+            ) from error
         except urllib.error.URLError as error:  # pragma: no cover - network path
-            raise OpenRouterError(f"could not reach OpenRouter: {error.reason}") from error
+            # No status at all: a timeout or a dropped connection, which is
+            # the most transient failure there is.
+            raise OpenRouterError(
+                f"could not reach OpenRouter: {error.reason}", status=None
+            ) from error
         # OpenRouter reports upstream failures as a 200 with an error object,
         # so a status check alone would let a failed call through as an empty
         # completion and quietly score it as a bad answer.
         if "error" in body and not body.get("choices"):
-            raise OpenRouterError(f"OpenRouter returned an error: {json.dumps(body['error'])}")
+            # A 200 carrying an upstream failure. Rung 1 of the ladder died
+            # here on a 504 that arrived with a 200 status, so the code to
+            # retry on is the one *inside* the body, not the HTTP one.
+            detail = body["error"]
+            status = detail.get("code") if isinstance(detail, dict) else None
+            raise OpenRouterError(
+                f"OpenRouter returned an error: {json.dumps(detail)}",
+                status=status if isinstance(status, int) else None,
+            )
         return body

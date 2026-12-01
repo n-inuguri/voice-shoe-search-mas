@@ -23,7 +23,7 @@ import os
 import statistics
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -110,6 +110,19 @@ def trace_path_for(out: Path) -> Path:
     from the trace file, which is the only reason this cost nothing.
     """
     return out.parent / f"traces-{out.stem}.jsonl"
+
+
+def partial_path_for(out: Path) -> Path:
+    """Where the in-flight sessions are kept while a run is still going.
+
+    A hosted arm is ~100 minutes and the provider can refuse a call at any
+    point in it. Until 2026-12-01 the run file was written once, after the
+    last session, so any failure threw away the whole arm and its spend. This
+    sidecar is rewritten every five sessions and deleted on a clean finish,
+    so what is left on disk is always either a finished run or the wreckage
+    of one that did not finish, never nothing.
+    """
+    return out.parent / f"{out.stem}.partial.json"
 
 
 def describe_thinker(args, config, hosted=None) -> str:  # noqa: ANN001
@@ -326,6 +339,7 @@ async def run_all(
     menu_order: Sequence[str] | None = None,
     hosted: HostedArm | None = None,
     meter: SpendMeter | None = None,
+    checkpoint: Callable[[dict[str, list[SessionResult]]], None] | None = None,
 ) -> dict[str, list[SessionResult]]:
     sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
     total = len(names) * len(targets) * seeds
@@ -375,6 +389,14 @@ async def run_all(
                 # that pace a count that moves three times is indistinguishable
                 # from a hang, which cost an hour of diagnosis to rule out.
                 if done % 5 == 0 or done == total:
+                    # Written as we go, not only at the end. Two hosted rungs
+                    # died at 95/120 and 105/120 on 2026-12-01 and lost every
+                    # session they had already paid for, because the run file
+                    # was a single write after the last one. A partial file
+                    # costs one serialisation per five sessions and turns a
+                    # crash into a tail loss. See `partial_path_for`.
+                    if checkpoint is not None:
+                        checkpoint(sessions)
                     elapsed = time.perf_counter() - started_at
                     remaining = (elapsed / done) * (total - done)
                     print(
@@ -562,6 +584,32 @@ def main(argv: list[str] | None = None) -> int:
         print("shopper: scripted (deterministic, no model calls)")
     print("agents think with: " + describe_thinker(args, config, hosted))
 
+    # Resolved before the run, not after it, so the checkpoint below knows
+    # where it is writing.
+    out = args.out or (_ROOT / "eval" / "runs" / f"harness-{args.split}.json")
+    partial = partial_path_for(out)
+
+    def checkpoint(partial_sessions: dict[str, list[SessionResult]]) -> None:
+        """Keep the sessions already paid for, in case this run does not end.
+
+        Deliberately cheap and deliberately incomplete: no aggregates, and a
+        config block marked ``partial`` so nothing downstream can mistake this
+        for a finished run and quote it. The reports read ``eval/runs/*.json``
+        by name, so the suffix keeps it out of their way too.
+        """
+        save_run(
+            partial,
+            [s for name in names for s in partial_sessions[name]],
+            config={
+                "partial": True,
+                "split": args.split,
+                "menu": args.menu,
+                "variants": names,
+                "agent_model": hosted.model if hosted is not None else config.llm.model,
+                "spend_usd": round(meter.spent_usd, 6) if meter is not None else 0.0,
+            },
+        )
+
     traces: list[Tracer] = []
     sessions = asyncio.run(
         run_all(
@@ -579,6 +627,7 @@ def main(argv: list[str] | None = None) -> int:
             menu_order=MENU_ORDERS[args.menu],
             hosted=hosted,
             meter=meter,
+            checkpoint=checkpoint,
         )
     )
 
@@ -704,7 +753,6 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(f"       fully serialised ({concurrency:.2f}x concurrency)")
-    out = args.out or (_ROOT / "eval" / "runs" / f"harness-{args.split}.json")
     if traces:
         trace_path = trace_path_for(out)
         trace_path.unlink(missing_ok=True)
@@ -749,6 +797,9 @@ def main(argv: list[str] | None = None) -> int:
         },
         aggregates=all_rows,
     )
+    # The run finished, so the wreckage file is not wreckage. Removed only
+    # here, after the real run file is on disk.
+    partial.unlink(missing_ok=True)
     print(f"\n  written to {out}")
     return 0
 
