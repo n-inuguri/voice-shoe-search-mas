@@ -12,6 +12,40 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-01: a hosted batch with no retry and no partial write loses everything it paid for
+
+- Question: not a question that was asked. The Qwen3 ladder was launched to locate the
+  scale boundary D62 showed exists, and instead it found the twentieth apparatus fault.
+- Setup (models, data, seed, commit): `experiments` none; this is the harness itself at
+  `1be1018`. Three rungs, `qwen/qwen3-14b`, `qwen/qwen3-32b` and
+  `qwen/qwen3-235b-a22b-2507`, each held-out x 1 seed x V1-full/V2-full/V3 = 120 sessions,
+  provider pinned to `deepinfra/fp8`, temperature 0 and reasoning off on every rung (the
+  configuration the Sonnet arm could match on neither axis).
+- Result (numbers): **both completed rungs died, neither left anything behind.**
+  Rung 1 at **95 of 120 sessions** after 80 minutes, on
+  `{"message": "Provider timed out after 300354ms", "code": 504}` arriving **inside a 200
+  response**. Rung 2 at **105 of 120 sessions** after 104 minutes, on an HTTP 429 reading
+  `"limit_source": "upstream_provider_shared_pool"`. Neither failure is about this project:
+  both are a shared upstream being busy. **Total loss: 200 of 240 paid-for sessions and
+  about 3 hours of wall clock, for $0.11.** The money is trivial, the wall clock is not.
+- What it means / next step: **two apparatus defects in one incident, counted as one fault.**
+  First, `OpenRouterBackend` had no retry, so a single blip was fatal to a batch; it now
+  backs off exponentially with jitter over five attempts on 429, 5xx and timeouts only, and
+  reads the retryable code from inside the body as well as the HTTP status, because rung 1's
+  504 came back on a 200. Second, the harness wrote its run file once, after the last
+  session, so any failure discarded the whole arm; it now checkpoints every five sessions to
+  a `*.partial.json` sidecar, deleted only once the real run file is on disk. Verified by
+  killing a run mid-flight: five sessions survived. A retry can only turn an aborted run
+  into a completed one, never change what a successful call returned, so the arms stay
+  comparable; all three rungs re-run on the identical code regardless. **`retries_used` is
+  counted and the policy recorded per arm, because a retried call waited through its backoff
+  and its `latency_s` is no longer a clean reading of the model** -- the same discipline as
+  D24, record the miss rather than retune until it disappears. A third, cosmetic defect rode
+  along: the runner redirected a block-buffered stdout, so rung 3's log was empty for 48
+  minutes and its progress was unobservable. **Running total: twenty apparatus faults against
+  one genuine product bug.** The pattern holds that the measurement, not the system, is where
+  this project loses its time: the thing being measured never failed here at all.
+
 ## 2026-11-30: the negative result does not survive a frontier model, and it costs 6x
 
 - Question: every number in this study is a number about `qwen3:8b` on one laptop, and the

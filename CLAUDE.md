@@ -206,8 +206,11 @@ Four things M3 established, in the order they matter:
    faults plus D44, which is the product one; M3 added five; 10 + 5 = 15. M4 has since added
    two (D59, D60) and two more on 2026-11-30 (the shopper prompt's worked example, D61, and
    the trace file keyed by split alone, which silently deleted every earlier run's spans,
-   found by the hosted arm, D62), so the count at the time of writing is
-   **nineteen against one**. An
+   found by the hosted arm, D62), and one more on 2026-12-01 (the hosted backend had no
+   retry and the harness wrote its run file only at the end, so two transient provider
+   blips destroyed 200 of 240 paid-for sessions: two defects, one incident, counted as one
+   fault), so the count at the time of writing is
+   **twenty against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 
