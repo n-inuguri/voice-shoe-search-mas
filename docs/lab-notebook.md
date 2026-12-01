@@ -12,6 +12,69 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-01 (evening): the retry knew HTTP's transient codes, not the provider's
+
+- Question: with the bare `TimeoutError` caught and patience raised to 8 attempts, does the
+  ladder now survive its provider?
+- Setup (models, data, seed, commit): the ladder at `c609bee`, all three rungs, provider
+  pinned `deepinfra/fp8`, held out x 1 seed x V1-full/V2-full/V3, `--reasoning off`,
+  `--max-spend 2.00` per rung.
+- Result (numbers): **no, and it failed the same way a third time.** Three more deaths, all on
+  codes the retry refused to wait out: two **521** and four **522**. Each body carried the
+  real failure under `metadata.previous_errors` -- a **429** or a **504**, both already in the
+  transient set. The logs show 4 retries fired per rung and then a raise, so the retry had
+  waited out the genuine failure and raised on the wrapper around the next one. Rung 1 reached
+  **40 of 120** and kept them ($0.0251); rung 2 died at **0**; rung 3 ran unblocked to 10 of
+  120 and was stopped deliberately (below).
+- What it means / next step: **520 to 527 are Cloudflare's codes, not HTTP's.** Cloudflare
+  fronts several OpenRouter providers, so they arrive routinely, and a standard transient set
+  is not the same thing as a given provider's transient vocabulary. Fixed twice over so the
+  fix does not rest on having guessed the range right either: the range joins the set, **and**
+  `is_transient` reads the provider's own codes inside the body, so an unrecognised wrapper
+  around a known failure is still waited out. A plain 400 is still not retried. **Apparatus
+  fault 22**, counting the span loss below as part of the same incident, by the precedent set
+  when a missing retry and a once-at-the-end run file were counted as one.
+- Second defect, same incident: **spans were one write after the last session**, so every rung
+  that died wrote an *empty* trace file and a resumed rung would have carried sessions with no
+  record of the calls behind them. The morning's checkpoint saved the sessions and silently
+  dropped their calls, which is D62's class one layer down. Spans now append as sessions
+  finish, keyed on a high-water mark; verified on live work at 607 spans mid-rung. No reported
+  number was ever at risk, since `hosted_report.py` and `figures.py` read run files, not spans
+  -- what was at risk was the per-call latency, the input/output token split and the serving
+  provider.
+
+## 2026-12-01 (evening): the 235b rung is four times as verbose, or is reasoning, and a token total cannot say which
+
+- Question: `qwen/qwen3-235b-a22b-2507` emits ~4x the output tokens of `qwen/qwen3-14b` on the
+  same number of calls. Is it reasoning despite `--reasoning off`, or merely verbose?
+- Setup (models, data, seed, commit): partial run files `hosted-qwen3-14b` (40 sessions) and
+  `hosted-qwen3-235b` (10 sessions), held out, 1 seed, pinned `deepinfra/fp8`, `--reasoning
+  off` which sends `reasoning: {"enabled": false}`.
+- Result (numbers): per session, 14b 15.3 calls / **4,596 tokens**, 235b 15.8 calls /
+  **18,360 tokens**. Turn latency p50 3.4 s against 5.2 s, but **mean 5.5 s against 60.8 s**
+  and **max 54 s against 2,398 s**: the big rung has a tail two orders of magnitude out, and
+  at ~492 s/session needs ~15 h for its 120. OpenRouter's free model listing
+  (`/models/{id}/endpoints`) shows 14b and 32b list `reasoning` and `include_reasoning` among
+  their supported parameters and **235b lists neither**, so the arm's `reasoning: {"enabled":
+  false}` is **dropped for that rung** and the arm has been asserting a setting it never
+  received.
+- What it means / next step: probably benign -- `-2507` is the instruct variant, with no
+  thinking mode to disable, which is likely why the parameter is absent -- and the token
+  evidence agrees, since a reasoning 14b should emit *more* than a non-reasoning 235b, not 4x
+  fewer. **But probably is not a measurement**, and the docs hold a trap that makes guessing
+  expensive: `reasoning: {exclude: true}` does **not** stop a model reasoning, it hides the
+  text and **still bills the tokens**, and reasoning is counted *inside* `completion_tokens`
+  rather than beside it. A run can pay for thinking it believes it disabled and read no
+  differently. `completion_tokens_details.reasoning_tokens` settles it and arrives on every
+  call; it was being discarded, which is P1's class (data the provider sends, destroyed by the
+  reporting). It now reaches the trace as `gen_ai.usage.reasoning_tokens`. **The reading is
+  deliberately asymmetric**: a non-zero value is evidence a model reasoned, a zero is *not*
+  evidence it did not, because a provider reporting no detail also reads as zero. Recorded as
+  an open question the instrument can now answer, **not** counted in the fault tally, since
+  nothing is yet shown to be wrong. Rung 3 was also moved behind the two cheap rungs, which
+  need under an hour each, rather than blocking them for 15 hours; it keeps its 10 sessions
+  and $0.0988 and resumes.
+
 ## 2026-12-01 (later): the retry had a hole exactly where the interruption was going to be
 
 - Question: does the checkpoint-and-resume machinery built this morning actually survive a

@@ -211,8 +211,13 @@ Four things M3 established, in the order they matter:
    blips destroyed 200 of 240 paid-for sessions: two defects, one incident, counted as one
    fault), and one more the same day (the retry built that morning did not catch a bare
    `TimeoutError`, which is an `OSError` and not a `URLError`, so a rung died on wake from
-   sleep having kept nothing), so the count at the time of writing is
-   **twenty-one against one**. An
+   sleep having kept nothing), and one more that evening (the retry knew HTTP's transient
+   statuses but not the provider's: 520 to 527 are Cloudflare's codes, and three further
+   rungs died on a 521 or 522 whose body carried a 429 or a 504 the retry already knew, so
+   it had waited out the real failure and raised on the wrapper -- counted together with the
+   spans in the same incident, which were one write after the last session and so were lost
+   entirely by every rung that died), so the count at the time of writing is
+   **twenty-two against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 
