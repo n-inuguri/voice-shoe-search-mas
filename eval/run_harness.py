@@ -113,6 +113,21 @@ def trace_path_for(out: Path) -> Path:
     return out.parent / f"traces-{out.stem}.jsonl"
 
 
+def flush_spans(traces: list[Tracer], path: Path, flushed: int) -> int:
+    """Append the spans of every trace finished since ``flushed``.
+
+    Spans used to be written once, after the last session, which meant a run
+    that died wrote none at all: the three ladder rungs that failed on
+    2026-12-01 kept their sessions, through the partial run file, but not one
+    of the calls that produced them. Appending as sessions finish keeps the
+    per-call record of work already paid for, and returns the new high-water
+    mark so the next flush writes only what is new.
+    """
+    for tracer in traces[flushed:]:
+        tracer.to_jsonl(path)
+    return len(traces)
+
+
 def partial_path_for(out: Path) -> Path:
     """Where the in-flight sessions are kept while a run is still going.
 
@@ -618,6 +633,20 @@ def main(argv: list[str] | None = None) -> int:
     # where it is writing.
     out = args.out or (_ROOT / "eval" / "runs" / f"harness-{args.split}.json")
     partial = partial_path_for(out)
+    trace_path = trace_path_for(out)
+    traces: list[Tracer] = []
+    # Spans are appended as sessions finish, not written once at the end, so a
+    # run that dies keeps the calls it already paid for. The old file is cleared
+    # here rather than at the end, because clearing it at the end would destroy
+    # the spans a resumed run carried in. A fresh run starts the file empty; a
+    # resumed one keeps what the earlier attempts wrote.
+    if not args.resume:
+        trace_path.unlink(missing_ok=True)
+    flushed = 0
+
+    def flush_traces() -> None:
+        nonlocal flushed
+        flushed = flush_spans(traces, trace_path, flushed)
 
     def checkpoint(partial_sessions: dict[str, list[SessionResult]]) -> None:
         """Keep the sessions already paid for, in case this run does not end.
@@ -639,6 +668,7 @@ def main(argv: list[str] | None = None) -> int:
                 "spend_usd": round(meter.spent_usd, 6) if meter is not None else 0.0,
             },
         )
+        flush_traces()
 
     carried: dict[str, list[SessionResult]] = {}
     if args.resume and partial.exists():
@@ -660,7 +690,6 @@ def main(argv: list[str] | None = None) -> int:
     elif args.resume:
         print(f"\n--resume: nothing to resume from ({partial.name} is not there)")
 
-    traces: list[Tracer] = []
     sessions = asyncio.run(
         run_all(
             names,
@@ -805,10 +834,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"       fully serialised ({concurrency:.2f}x concurrency)")
     if traces:
-        trace_path = trace_path_for(out)
-        trace_path.unlink(missing_ok=True)
-        for tracer in traces:
-            tracer.to_jsonl(trace_path)
+        flush_traces()
         print(f"  {sum(len(t.spans) for t in traces)} spans written to {trace_path.name}")
         print("\n  one example trace:")
         print("\n".join("    " + line for line in traces[-1].tree().split("\n")))

@@ -52,6 +52,7 @@ import random
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from typing import Any
 
 from shoesearch.llm.router import ModelResponse
@@ -67,22 +68,62 @@ API_KEY_ENV = "OPENROUTER_API_KEY"
 #: an upstream shared-pool limit and a 5xx is the provider failing; both clear
 #: on their own. Everything else (401, 400, 404) is a defect in the call and
 #: retrying it only wastes time and money.
-TRANSIENT_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504})
+#:
+#: 520 to 527 are **Cloudflare's** origin-failure codes, not HTTP's. Cloudflare
+#: sits in front of several OpenRouter providers, so they arrive here routinely,
+#: and leaving them out killed two ladder rungs on 2026-12-01: each body carried
+#: a ``previous_errors`` entry naming a 429 or a 504, both already in this set,
+#: so the retry had waited out the real failure and then raised on the wrapper.
+#: The standard transient set is not the same thing as a given provider's
+#: transient vocabulary, which is why `is_transient` also reads inside the body.
+TRANSIENT_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504} | set(range(520, 528)))
 
 
-def is_transient(status: int | None) -> bool:
-    """Whether a failure is worth waiting out. ``None`` means a network error."""
-    return status is None or status in TRANSIENT_STATUSES
+def is_transient(status: int | None, upstream_statuses: Sequence[int] = ()) -> bool:
+    """Whether a failure is worth waiting out. ``None`` means a network error.
+
+    ``upstream_statuses`` are the codes OpenRouter reports under
+    ``metadata.previous_errors``: what the provider actually hit before its
+    edge wrapped it in a code of its own. An unrecognised wrapper around a
+    failure we do know is still that failure, so it is still worth waiting out.
+    """
+    if status is None or status in TRANSIENT_STATUSES:
+        return True
+    return any(code in TRANSIENT_STATUSES for code in upstream_statuses)
+
+
+def upstream_statuses(detail: object) -> tuple[int, ...]:
+    """The provider-side codes inside an OpenRouter error body, if it has any."""
+    if not isinstance(detail, dict):
+        return ()
+    metadata = detail.get("metadata")
+    previous = metadata.get("previous_errors") if isinstance(metadata, dict) else None
+    if not isinstance(previous, list):
+        return ()
+    return tuple(
+        entry["code"]
+        for entry in previous
+        if isinstance(entry, dict) and isinstance(entry.get("code"), int)
+    )
 
 
 class OpenRouterError(RuntimeError):
     """A request failed in a way the caller cannot recover from."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        upstream: Sequence[int] = (),
+    ) -> None:
         super().__init__(message)
         #: The HTTP status, where there was one, so the retry loop can tell a
         #: busy pool from a malformed request without parsing the message.
         self.status = status
+        #: The provider's own codes from `metadata.previous_errors`, so a
+        #: wrapper code this set does not recognise can still be judged on the
+        #: failure it is wrapping.
+        self.upstream = tuple(upstream)
 
 
 class OpenRouterBackend:
@@ -203,7 +244,7 @@ class OpenRouterBackend:
                 return self._post_once(path, payload)
             except OpenRouterError as error:
                 last = error
-                if attempt == self.retries or not is_transient(error.status):
+                if attempt == self.retries or not is_transient(error.status, error.upstream):
                     raise
             # Exponential, with jitter so three variants backing off together
             # do not synchronise onto the same retry instant.
@@ -232,9 +273,17 @@ class OpenRouterBackend:
             with urllib.request.urlopen(request, timeout=self.timeout_s) as response:  # noqa: S310
                 body = json.loads(response.read().decode())
         except urllib.error.HTTPError as error:  # pragma: no cover - network path
-            detail = error.read().decode(errors="replace")[:400]
+            raw = error.read().decode(errors="replace")
+            # Parse before truncating: the code worth retrying on may be the
+            # one inside `previous_errors`, and 400 characters would cut it off.
+            try:
+                inner = json.loads(raw).get("error")
+            except (ValueError, AttributeError):
+                inner = None
             raise OpenRouterError(
-                f"HTTP {error.code} from OpenRouter: {detail}", status=error.code
+                f"HTTP {error.code} from OpenRouter: {raw[:400]}",
+                status=error.code,
+                upstream=upstream_statuses(inner),
             ) from error
         except urllib.error.URLError as error:  # pragma: no cover - network path
             # No status at all: a timeout or a dropped connection, which is
@@ -264,5 +313,6 @@ class OpenRouterBackend:
             raise OpenRouterError(
                 f"OpenRouter returned an error: {json.dumps(detail)}",
                 status=status if isinstance(status, int) else None,
+                upstream=upstream_statuses(detail),
             )
         return body

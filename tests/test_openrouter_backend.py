@@ -19,6 +19,8 @@ from shoesearch.config import load_config  # noqa: E402
 from shoesearch.llm.openrouter import (  # noqa: E402
     OpenRouterBackend,
     OpenRouterError,
+    is_transient,
+    upstream_statuses,
 )
 from shoesearch.llm.spend import SpendExceeded, SpendMeter  # noqa: E402
 
@@ -396,3 +398,38 @@ def test_no_single_backoff_waits_longer_than_the_cap() -> None:
     # Jitter is 0.5x to 1.5x, so the cap binds at 1.5x it and never above.
     assert max(waits) <= 120.0 * 1.5
     assert sum(waits) > 120.0, "eight attempts should add up to real patience"
+
+
+def test_a_cloudflare_wrapper_code_is_waited_out_like_the_failure_it_wraps() -> None:
+    """A 52x is Cloudflare's, not HTTP's, and it arrives wrapping a real code.
+
+    Two ladder rungs died here on 2026-12-01: the retry had already waited out
+    four 429s and 504s, and then raised on the 521/522 the provider's edge put
+    around the next one. The wrapper is not in the standard transient set and
+    the real failure is, so judging only the outer code throws away the answer.
+    """
+    body = {
+        "message": "Provider returned error",
+        "code": 522,
+        "metadata": {
+            "provider_name": "DeepInfra",
+            "previous_errors": [{"code": 504, "message": "The operation was aborted"}],
+        },
+    }
+    assert upstream_statuses(body) == (504,)
+    # Either route alone is enough: the range covers it, and so does the body.
+    assert is_transient(522)
+    assert is_transient(522, upstream_statuses(body))
+    # A wrapper code nobody has seen yet, around a failure we know.
+    assert is_transient(599, upstream_statuses(body))
+
+
+def test_a_body_with_no_upstream_detail_does_not_invent_one() -> None:
+    assert upstream_statuses({"code": 400}) == ()
+    assert upstream_statuses({"metadata": {"previous_errors": "not a list"}}) == ()
+    assert upstream_statuses("a string, not an error object") == ()
+
+
+def test_a_client_error_is_still_not_retried_when_nothing_wraps_it() -> None:
+    assert not is_transient(400)
+    assert not is_transient(401, ())

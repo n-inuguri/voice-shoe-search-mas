@@ -539,3 +539,45 @@ def test_resuming_refuses_a_run_file_that_cannot_say_what_was_satisfied():
     }
     with pytest.raises(ValueError, match="cannot be recovered"):
         session_from_dict(legacy)
+
+
+def test_spans_are_kept_as_sessions_finish_not_only_when_a_run_survives():
+    """A rung that dies should keep the calls it paid for, not just the sessions.
+
+    The partial run file held the sessions from 2026-12-01, but the spans were
+    one write at the end of the run, so every rung that failed wrote an empty
+    trace and a resumed rung carried sessions with no calls behind them. The
+    flush is append-only and keyed on a high-water mark, so calling it twice
+    with nothing new must write nothing new.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from eval.run_harness import flush_spans
+    from shoesearch.tracing.spans import Tracer
+
+    def traced(name: str) -> Tracer:
+        tracer = Tracer()
+        with tracer.span(name, kind="MODEL"):
+            pass
+        return tracer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "traces-rung.jsonl"
+        traces = [traced("call-a"), traced("call-b")]
+
+        mark = flush_spans(traces, path, 0)
+        assert mark == 2
+        first = path.read_text().splitlines()
+        assert len(first) == 2
+
+        # Nothing finished since: the file must not grow and must not repeat.
+        assert flush_spans(traces, path, mark) == 2
+        assert path.read_text().splitlines() == first
+
+        # One more session lands, as it would mid-run.
+        traces.append(traced("call-c"))
+        assert flush_spans(traces, path, mark) == 3
+        names = [json.loads(line)["name"] for line in path.read_text().splitlines()]
+        assert names == ["call-a", "call-b", "call-c"]
