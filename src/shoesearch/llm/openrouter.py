@@ -97,8 +97,9 @@ class OpenRouterBackend:
         providers: tuple[str, ...] = (),
         options: dict[str, Any] | None = None,
         reasoning: dict[str, Any] | None = None,
-        retries: int = 5,
-        backoff_s: float = 4.0,
+        retries: int = 8,
+        backoff_s: float = 5.0,
+        max_backoff_s: float = 120.0,
         sleep=time.sleep,  # noqa: ANN001 - injected so the tests do not wait
     ) -> None:
         self.name = model
@@ -117,11 +118,16 @@ class OpenRouterBackend:
         #: ``{"enabled": False}`` asks for it off, which only some models obey.
         self.reasoning = reasoning
         #: How many times a transient failure is waited out before the batch
-        #: is allowed to die. Five attempts with a 4 s base doubles to roughly
-        #: two minutes of patience, which covers the shared-pool blips seen on
-        #: 2026-12-01 without hiding a provider that is genuinely down.
+        #: is allowed to die. Eight attempts, doubling from 5 s and capped at
+        #: ``max_backoff_s`` each, is about nine minutes of patience in total.
+        #: Five attempts over two minutes was the first guess and it was not
+        #: enough: DeepInfra rate-limits its shared pool for minutes at a time,
+        #: which killed a rung at 30 of 120 sessions on 2026-12-01. The cap
+        #: exists so the patience is spread over many attempts rather than
+        #: spent on one very long sleep that cannot react to recovery.
         self.retries = retries
         self.backoff_s = backoff_s
+        self.max_backoff_s = max_backoff_s
         self._sleep = sleep
         #: Counted, not swallowed: a retried call waited through its backoff,
         #: so its latency is not a clean reading of the model. The run file
@@ -201,7 +207,8 @@ class OpenRouterBackend:
                     raise
             # Exponential, with jitter so three variants backing off together
             # do not synchronise onto the same retry instant.
-            delay = self.backoff_s * 2**attempt * (0.5 + random.random())  # noqa: S311
+            delay = min(self.backoff_s * 2**attempt, self.max_backoff_s)
+            delay *= 0.5 + random.random()  # noqa: S311
             self.retries_used += 1
             print(
                 f"  openrouter: {last} -- retry {attempt + 1}/{self.retries} "
@@ -234,6 +241,16 @@ class OpenRouterBackend:
             # the most transient failure there is.
             raise OpenRouterError(
                 f"could not reach OpenRouter: {error.reason}", status=None
+            ) from error
+        except OSError as error:  # pragma: no cover - network path
+            # `urlopen` wraps most failures in URLError, but a timeout on the
+            # *read* is raised bare, as the builtin TimeoutError, which is an
+            # OSError and not a URLError. That is the one failure a laptop
+            # sleeping mid-call is guaranteed to produce, and on 2026-12-01 it
+            # escaped the retry and killed a rung on wake. ConnectionReset
+            # arrives the same way when a network changes underneath a call.
+            raise OpenRouterError(
+                f"connection failed mid-call: {error!r}", status=None
             ) from error
         # OpenRouter reports upstream failures as a 200 with an error object,
         # so a status check alone would let a failed call through as an empty

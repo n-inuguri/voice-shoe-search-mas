@@ -364,3 +364,35 @@ def test_a_200_carrying_an_upstream_error_is_retried_on_its_inner_code() -> None
 def test_the_retry_policy_is_recorded_in_the_run_file() -> None:
     """A retried call waited through its backoff, so the arm must say so."""
     assert backend(retries=5).resolved_options["retries"] == 5
+
+
+def test_a_bare_socket_timeout_is_retried_not_raised() -> None:
+    """The failure a sleeping laptop produces, which the first retry missed.
+
+    `urlopen` wraps most failures in URLError, but a timeout on the read is
+    raised bare as the builtin TimeoutError, which is an OSError and not a
+    URLError. On 2026-12-01 that escaped the retry and killed a rung on wake
+    from sleep, having completed nothing.
+    """
+    from shoesearch.llm.openrouter import is_transient
+
+    assert isinstance(TimeoutError(), OSError)
+    assert is_transient(None)
+
+    api = _retrying()
+    api._post_once = _Flaky([OpenRouterError("read timed out", status=None)])
+    assert api._post("/chat/completions", {}) == {"ok": True}
+    assert api.retries_used == 1
+
+
+def test_no_single_backoff_waits_longer_than_the_cap() -> None:
+    """Patience spread over attempts, not spent on one sleep that cannot react."""
+    waits: list[float] = []
+    api = backend(retries=8, backoff_s=5.0, max_backoff_s=120.0, sleep=waits.append)
+    api._post_once = _Flaky([OpenRouterError("busy", status=429)] * 99)
+    with pytest.raises(OpenRouterError):
+        api._post("/chat/completions", {})
+    assert len(waits) == 8
+    # Jitter is 0.5x to 1.5x, so the cap binds at 1.5x it and never above.
+    assert max(waits) <= 120.0 * 1.5
+    assert sum(waits) > 120.0, "eight attempts should add up to real patience"
