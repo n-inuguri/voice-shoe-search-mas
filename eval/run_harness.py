@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import statistics
 import sys
@@ -30,7 +31,7 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_ROOT), str(_ROOT / "src")]
 
-from eval.harness import MAX_TURNS, SessionResult, run_session  # noqa: E402
+from eval.harness import MAX_TURNS, SessionResult, run_session, session_from_dict  # noqa: E402
 from eval.query_sets import load_attributes  # noqa: E402
 from eval.run_store import aggregate_by_band, print_aggregates, save_run  # noqa: E402
 from eval.shopper import LLMShopper, ScriptedShopper, Shopper  # noqa: E402
@@ -340,16 +341,33 @@ async def run_all(
     hosted: HostedArm | None = None,
     meter: SpendMeter | None = None,
     checkpoint: Callable[[dict[str, list[SessionResult]]], None] | None = None,
+    done_already: dict[str, list[SessionResult]] | None = None,
 ) -> dict[str, list[SessionResult]]:
-    sessions: dict[str, list[SessionResult]] = {name: [] for name in names}
+    carried = done_already or {}
+    sessions: dict[str, list[SessionResult]] = {
+        name: list(carried.get(name, [])) for name in names
+    }
+    #: What a resumed batch must not pay for twice, keyed the way a session is
+    #: identified: one architecture, one target, one seed.
+    completed = {
+        (name, s.target_id, s.seed) for name, rows in sessions.items() for s in rows
+    }
     total = len(names) * len(targets) * seeds
-    done = 0
+    done = len(completed)
+    skipped = done
+    if skipped:
+        print(f"  resuming: {skipped} of {total} sessions already on disk, not re-run")
     started_at = time.perf_counter()
 
     for name in names:
         for target in targets:
             for seed_offset in range(seeds):
                 seed = config.seed + seed_offset
+                if (name, target.item_id, seed) in completed:
+                    # Already run and already paid for, in a batch that did not
+                    # survive to write its run file. Skipped in silence: the
+                    # count below reports how many, once.
+                    continue
                 # One tracer per session, shared by the router, the tools and
                 # the turn loop so the spans form one tree (D10).
                 tracer = Tracer()
@@ -398,11 +416,15 @@ async def run_all(
                     if checkpoint is not None:
                         checkpoint(sessions)
                     elapsed = time.perf_counter() - started_at
-                    remaining = (elapsed / done) * (total - done)
+                    # Paced on what *this* invocation ran. A resumed batch that
+                    # counted the carried sessions would report a rate it never
+                    # achieved and an estimate that is wrong by that factor.
+                    ran = done - skipped
+                    remaining = (elapsed / ran) * (total - done) if ran else 0.0
                     print(
                         f"    {done}/{total} sessions"
                         f"   {elapsed / 60:.0f}m elapsed, ~{remaining / 60:.0f}m left"
-                        f"   ({elapsed / done:.0f}s/session)",
+                        f"   ({elapsed / ran:.0f}s/session)" if ran else "",
                         flush=True,
                     )
     return sessions
@@ -502,6 +524,14 @@ def main(argv: list[str] | None = None) -> int:
         help="use only the first N targets of the split, for a smoke run",
     )
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="carry in the sessions from this run's *.partial.json and run only "
+        "what is missing. A hosted arm is hours long and a provider can refuse "
+        "a call at any point in it; without this, an interruption costs the whole "
+        "arm and its spend a second time.",
+    )
     parser.add_argument("--resample", action="store_true", help="ignore a cached targets.json")
     args = parser.parse_args(argv)
 
@@ -610,6 +640,26 @@ def main(argv: list[str] | None = None) -> int:
             },
         )
 
+    carried: dict[str, list[SessionResult]] = {}
+    if args.resume and partial.exists():
+        prior = json.loads(partial.read_text())
+        for row in prior["sessions"]:
+            carried.setdefault(row["architecture"], []).append(session_from_dict(row))
+        kept = sum(len(v) for v in carried.values())
+        spent_before = prior.get("config", {}).get("spend_usd", 0.0)
+        print(
+            f"\nresuming from {partial.name}: {kept} sessions kept "
+            f"(${spent_before:.4f} already spent on them)"
+        )
+        if meter is not None:
+            # The ceiling is a ceiling on this arm, not on this invocation. A
+            # resumed run that forgot what the first attempt spent could pass
+            # the cap twice over and report that it had not.
+            meter.carry_in(spent_before)
+            print(f"  the ${meter.ceiling_usd:.2f} ceiling counts that spend against this run")
+    elif args.resume:
+        print(f"\n--resume: nothing to resume from ({partial.name} is not there)")
+
     traces: list[Tracer] = []
     sessions = asyncio.run(
         run_all(
@@ -628,6 +678,7 @@ def main(argv: list[str] | None = None) -> int:
             hosted=hosted,
             meter=meter,
             checkpoint=checkpoint,
+            done_already=carried,
         )
     )
 

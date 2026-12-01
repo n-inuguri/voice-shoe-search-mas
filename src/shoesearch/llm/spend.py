@@ -65,6 +65,23 @@ class SpendMeter:
                 f"ceiling deliberately or reduce the scope."
             )
 
+    def carry_in(self, spent_usd: float) -> None:
+        """Account for money a previous, interrupted attempt already spent.
+
+        The ceiling is a ceiling on the *arm*, not on one invocation of it. A
+        resumed run that started its meter at zero could spend the cap a
+        second time and report truthfully that it had not. This adds the
+        spend without counting a call, because no call was made here: folding
+        it through ``record`` would invent one and make the per-call figures
+        wrong by exactly that much.
+        """
+        self.spent_usd += float(spent_usd or 0.0)
+        if self.spent_usd > self.ceiling_usd:
+            raise SpendExceeded(
+                f"a previous attempt already spent ${self.spent_usd:.4f} of the "
+                f"${self.ceiling_usd:.2f} ceiling. Raise it deliberately."
+            )
+
     @property
     def remaining_usd(self) -> float:
         return max(0.0, self.ceiling_usd - self.spent_usd)

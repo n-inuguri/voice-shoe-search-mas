@@ -132,6 +132,15 @@ class SessionResult:
             "done_reason": self.done_reason,
             "target_constraints": self.target_constraints,
             "first_hit_turn": {str(k): v for k, v in sorted(self.first_hit_turn.items())},
+            # Written out in full, not left to be inferred from `satisfied_at`.
+            # That flag says only *whether* a k was ever satisfied; the turn it
+            # happened on survives only for k=5, via `turns_to_satisfied`. A
+            # resumed run rebuilding this from the flags would be quietly lossy
+            # at every other k, which is the defect class this project keeps
+            # finding. Additive: nothing that reads these files breaks.
+            "first_satisfied_turn": {
+                str(k): v for k, v in sorted(self.first_satisfied_turn.items())
+            },
             "success_at": {str(k): self.success_at(k) for k in SUCCESS_KS},
             "satisfied_at": {str(k): self.satisfied_at(k) for k in SUCCESS_KS},
             "turns_to_success": self.turns_to_success,
@@ -146,6 +155,48 @@ class SessionResult:
             "shopper_repeats": self.shopper_repeats,
             "turns": [t.as_dict() for t in self.turns],
         }
+
+
+def session_from_dict(data: dict) -> SessionResult:
+    """Rebuild a session from its run-file form, for resuming a batch.
+
+    Exact, not approximate: every dataclass field is read back from the key
+    that stores it. The derived keys (`success_at`, `satisfied_at`,
+    `turns_to_*`, `turn_count`) are ignored, because they are recomputed from
+    the fields and a disagreement between the two would be unnoticeable.
+    """
+    if "first_satisfied_turn" not in data:
+        # Written before 2026-12-01, when only the derived `satisfied_at`
+        # flags were stored. Defaulting to an empty dict here would read every
+        # such session as satisfied@k False at every k, and nothing downstream
+        # would notice: the aggregates would simply be wrong and plausible.
+        # Refusing is the only safe reading of a file that does not say.
+        raise ValueError(
+            f"session {data.get('session_id')!r} predates `first_satisfied_turn` "
+            "being written out, so its satisfied@k cannot be recovered. Re-run "
+            "the arm rather than resuming it."
+        )
+    return SessionResult(
+        session_id=data["session_id"],
+        architecture=data["architecture"],
+        target_id=data["target_id"],
+        target_band=data["target_band"],
+        seed=int(data["seed"]),
+        turns=[TurnRecord(**t) for t in data.get("turns", [])],
+        done_reason=data.get("done_reason"),
+        first_hit_turn={int(k): v for k, v in (data.get("first_hit_turn") or {}).items()},
+        first_satisfied_turn={
+            int(k): v for k, v in (data.get("first_satisfied_turn") or {}).items()
+        },
+        target_constraints=data.get("target_constraints") or {},
+        model_calls=data.get("model_calls", 0),
+        model_tokens=data.get("model_tokens", 0),
+        shopper_calls=data.get("shopper_calls", 0),
+        shopper_tokens=data.get("shopper_tokens", 0),
+        shopper_fallbacks=data.get("shopper_fallbacks", 0),
+        false_accept=data.get("false_accept", False),
+        shopper_repeats=data.get("shopper_repeats", 0),
+    )
 
 
 async def run_session(

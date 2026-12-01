@@ -447,3 +447,95 @@ def test_the_partial_file_sits_beside_the_run_and_does_not_shadow_it():
     assert partial.parent == out.parent
     assert partial != out
     assert partial != trace_path_for(out)
+
+
+def test_a_session_survives_the_round_trip_through_a_run_file():
+    """Resume rebuilds sessions from disk, so the trip must lose nothing.
+
+    `first_satisfied_turn` is the trap: `satisfied_at` says only *whether* a
+    k was reached, and `turns_to_satisfied` keeps the turn for k=5 alone, so a
+    reconstruction from the derived keys would be quietly wrong at every other
+    k and nothing downstream would complain.
+    """
+    from eval.harness import SessionResult, TurnRecord, session_from_dict
+
+    original = SessionResult(
+        session_id="V3-abc-17",
+        architecture="V3",
+        target_id="abc",
+        target_band="hard",
+        seed=17,
+        turns=[TurnRecord(turn=1, utterance="something red", shown=["a", "b"], strategy="search")],
+        done_reason="satisfied",
+        first_hit_turn={1: 3, 5: 2},
+        first_satisfied_turn={1: 4, 5: 2, 10: 1},
+        target_constraints={"colour": ["red"]},
+        model_calls=7,
+        model_tokens=1234,
+        shopper_calls=3,
+        shopper_tokens=99,
+        shopper_fallbacks=1,
+        false_accept=True,
+        shopper_repeats=2,
+    )
+    back = session_from_dict(original.as_dict())
+    assert back == original
+    assert back.first_satisfied_turn == {1: 4, 5: 2, 10: 1}
+    assert back.as_dict() == original.as_dict()
+
+
+def test_resuming_does_not_pay_for_a_session_twice():
+    """The whole point: an interrupted arm re-runs only what is missing."""
+    import asyncio
+
+    from eval.harness import SessionResult
+    from eval.run_harness import run_all
+
+    carried = {
+        "V3": [
+            SessionResult(
+                session_id=f"V3-t{i}-17", architecture="V3",
+                target_id=f"t{i}", target_band="easy", seed=17,
+            )
+            for i in range(3)
+        ]
+    }
+    # No targets, so nothing can run: what comes back is exactly what went in.
+    out = asyncio.run(run_all(["V3"], [], None, None, None, {}, 1, done_already=carried))
+    assert [s.session_id for s in out["V3"]] == ["V3-t0-17", "V3-t1-17", "V3-t2-17"]
+
+
+def test_a_resumed_run_counts_the_earlier_attempts_spend_against_the_cap():
+    """The ceiling is a ceiling on the arm, not on one attempt at it."""
+    import pytest
+
+    from shoesearch.llm.spend import SpendExceeded, SpendMeter
+
+    meter = SpendMeter(2.00)
+    meter.carry_in(1.50)
+    assert meter.spent_usd == pytest.approx(1.50)
+    # Carrying in is not a call: the per-call figures must not move.
+    assert meter.calls == 0
+    with pytest.raises(SpendExceeded):
+        SpendMeter(1.00).carry_in(1.50)
+
+
+def test_resuming_refuses_a_run_file_that_cannot_say_what_was_satisfied():
+    """A silent wrong answer is worse than a loud refusal.
+
+    Run files written before 2026-12-01 store only the derived `satisfied_at`
+    flags. Reading one back with an empty `first_satisfied_turn` would score
+    every carried session as never satisfied, at every k, and the aggregates
+    would come out wrong and entirely plausible.
+    """
+    import pytest
+
+    from eval.harness import session_from_dict
+
+    legacy = {
+        "session_id": "V3-abc-17", "architecture": "V3", "target_id": "abc",
+        "target_band": "easy", "seed": 17, "satisfied_at": {"5": True},
+        "turns_to_satisfied": 2, "turns": [],
+    }
+    with pytest.raises(ValueError, match="cannot be recovered"):
+        session_from_dict(legacy)
