@@ -234,6 +234,18 @@ class OpenRouterBackend:
             completion_tokens=int(usage.get("completion_tokens", 0) or 0),
             latency_s=latency,
             cost_usd=float(usage.get("cost", 0.0) or 0.0),
+            # Reasoning is counted *inside* `completion_tokens`, not beside
+            # it, so a model that thinks when it was told not to looks exactly
+            # like a verbose one in the total. `qwen3-235b-a22b-2507` does not
+            # list `reasoning` among its supported parameters at all, so the
+            # arm's `reasoning: {enabled: false}` is dropped for it; whether
+            # that matters is a measurement, and this is the field that makes
+            # it one. Absent for providers that do not report it, which reads
+            # as 0 -- so a 0 here means "not reported" as well as "none", and
+            # only a non-zero value is evidence.
+            reasoning_tokens=int(
+                (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0) or 0
+            ),
             provider=str(body.get("provider", "") or ""),
         )
 

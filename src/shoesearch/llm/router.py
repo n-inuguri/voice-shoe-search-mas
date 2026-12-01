@@ -41,6 +41,14 @@ class ModelResponse:
     #: route to several providers at different quantisations, so a run that
     #: does not record this cannot be reproduced (see `OpenRouterBackend`).
     provider: str = ""
+    #: How many of `completion_tokens` the model spent thinking, as the
+    #: provider reported them. This is the only way to tell a model that is
+    #: reasoning when it was told not to from one that is merely verbose, and
+    #: the two have the same signature in a token total. Asking for reasoning
+    #: to be *excluded* hides the text and still bills the tokens, so a run
+    #: that does not record this cannot say which of the two it measured.
+    #: Zero for every local backend, which is a measurement, not a gap.
+    reasoning_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -58,6 +66,7 @@ class CallRecord:
     latency_s: float
     cost_usd: float = 0.0
     provider: str = ""
+    reasoning_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -209,6 +218,7 @@ class ModelRouter:
                     "gen_ai.usage.input_tokens": response.prompt_tokens,
                     "gen_ai.usage.output_tokens": response.completion_tokens,
                     "gen_ai.usage.cost_usd": response.cost_usd,
+                    "gen_ai.usage.reasoning_tokens": response.reasoning_tokens,
                 }
             )
         self.calls.append(
@@ -220,6 +230,7 @@ class ModelRouter:
                 latency_s=response.latency_s,
                 cost_usd=response.cost_usd,
                 provider=response.provider,
+                reasoning_tokens=response.reasoning_tokens,
             )
         )
         if self._meter is not None:

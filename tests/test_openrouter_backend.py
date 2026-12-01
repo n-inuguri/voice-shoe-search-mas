@@ -433,3 +433,49 @@ def test_a_body_with_no_upstream_detail_does_not_invent_one() -> None:
 def test_a_client_error_is_still_not_retried_when_nothing_wraps_it() -> None:
     assert not is_transient(400)
     assert not is_transient(401, ())
+
+
+def test_reasoning_tokens_come_from_the_provider_not_from_the_total(monkeypatch) -> None:  # noqa: ANN001
+    """A model thinking when told not to looks like a verbose one in a total.
+
+    OpenRouter counts reasoning *inside* `completion_tokens`, so the two are
+    indistinguishable unless `completion_tokens_details.reasoning_tokens` is
+    read. `qwen3-235b-a22b-2507` does not list `reasoning` among its supported
+    parameters, so the ladder's `reasoning: {enabled: false}` is dropped for
+    that rung and only this field can say whether it mattered.
+    """
+    arm = backend()
+    body = {
+        "choices": [{"message": {"content": "thought about it"}}],
+        "usage": {
+            "prompt_tokens": 194,
+            "completion_tokens": 21,
+            "completion_tokens_details": {"reasoning_tokens": 7},
+            "cost": 0.0012,
+        },
+    }
+    monkeypatch.setattr(arm, "_post", lambda path, payload: body)
+    response = arm.complete("hello")
+    assert response.completion_tokens == 21
+    assert response.reasoning_tokens == 7
+
+
+def test_a_provider_that_reports_no_reasoning_detail_reads_as_zero(monkeypatch) -> None:  # noqa: ANN001
+    """Absent is not the same as none, and both arrive here as 0.
+
+    Recorded so the asymmetry is deliberate: a non-zero value is evidence that
+    a model reasoned, a zero is not evidence that it did not.
+    """
+    for usage in (
+        {"prompt_tokens": 10, "completion_tokens": 3, "cost": 0.0},
+        {
+            "prompt_tokens": 10,
+            "completion_tokens": 3,
+            "completion_tokens_details": None,
+            "cost": 0.0,
+        },
+    ):
+        arm = backend()
+        body = {"choices": [{"message": {"content": "hi"}}], "usage": usage}
+        monkeypatch.setattr(arm, "_post", lambda path, payload, b=body: b)
+        assert arm.complete("hello").reasoning_tokens == 0
