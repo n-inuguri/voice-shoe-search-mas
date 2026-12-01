@@ -209,8 +209,10 @@ Four things M3 established, in the order they matter:
    found by the hosted arm, D62), and one more on 2026-12-01 (the hosted backend had no
    retry and the harness wrote its run file only at the end, so two transient provider
    blips destroyed 200 of 240 paid-for sessions: two defects, one incident, counted as one
-   fault), so the count at the time of writing is
-   **twenty against one**. An
+   fault), and one more the same day (the retry built that morning did not catch a bare
+   `TimeoutError`, which is an `OSError` and not a `URLError`, so a rung died on wake from
+   sleep having kept nothing), so the count at the time of writing is
+   **twenty-one against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 

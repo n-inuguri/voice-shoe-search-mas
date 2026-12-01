@@ -12,6 +12,39 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-01 (later): the retry had a hole exactly where the interruption was going to be
+
+- Question: does the checkpoint-and-resume machinery built this morning actually survive a
+  real interruption? The laptop was going to sleep mid-batch, which is the case it was built
+  for.
+- Setup (models, data, seed, commit): the ladder at `a6305e0`, rung 1 `qwen/qwen3-14b` and
+  rung 2 `qwen/qwen3-32b`, provider pinned `deepinfra/fp8`, held-out x 1 seed x
+  V1-full/V2-full/V3. Lid closed ~15:30, machine asleep until ~16:09.
+- Result (numbers): **resume worked and the retry did not.** Rung 1 resumed cleanly at 15:08,
+  carrying 15 sessions and their $0.0096 against the $2.00 ceiling, then died at **30 of 120**
+  at 15:28 on a DeepInfra **521 whose metadata carried a preceding 429**, its five retries
+  exhausted: the pool rate-limits for longer than ~2 minutes of patience. Its 30 sessions were
+  kept. Rung 2 started 15:28, slept with the machine, and died on wake at 16:11 with a bare
+  **`TimeoutError: The read operation timed out`**, uncaught, having completed **nothing**.
+- What it means / next step: **the retry missed the one failure the interruption was certain
+  to produce.** `urlopen` wraps most failures in `URLError`, but a timeout on the *read* is
+  raised as the builtin `TimeoutError`, which is an `OSError` and **not** a `URLError`, so it
+  passed both `except` clauses. Caught now along with the rest of `OSError`, which is also how
+  a connection reset arrives when the network changes under a call -- relevant here, since the
+  machine moved between two networks. Patience raised from 5 attempts over ~2 min to 8 over
+  ~8.6 min, each wait capped at 120 s so the patience is spread across attempts that can
+  notice a recovery rather than spent on one sleep that cannot. **The provider pin stays**:
+  `deepinfra/fp8` is the only upstream serving all three rungs, so allowing fallbacks would
+  vary the serving stack between rungs, which is precisely what the pin exists to prevent
+  (P3). The runner instead retries itself across up to 8 passes, resuming each unfinished rung
+  from its partial, which is cheap only because resume made repeated attempts cumulative.
+  **The morning's work is what made the afternoon's failure survivable**: rung 1 kept 30
+  sessions where it would previously have kept none. **Two notes worth keeping.** A guessed
+  constant (five retries, two minutes) is an assumption, and this one was wrong within hours
+  of being written. And an exception hierarchy is not a guess you get to make: `TimeoutError`
+  not being a `URLError` is the kind of fact that has to be checked, not assumed, which is the
+  same rule this project already applies to model names and prices.
+
 ## 2026-12-01: a hosted batch with no retry and no partial write loses everything it paid for
 
 - Question: not a question that was asked. The Qwen3 ladder was launched to locate the
