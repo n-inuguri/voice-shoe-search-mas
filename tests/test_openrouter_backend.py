@@ -520,3 +520,45 @@ def test_no_ceiling_is_sent_when_none_is_asked_for() -> None:
     plain = backend()
     assert "max_tokens" not in plain._payload("hello")
     assert "max_tokens" not in plain.resolved_options
+
+
+def test_the_two_kinds_of_402_are_told_apart() -> None:
+    """Both say 402 and both mention credits; only one is worth waiting out.
+
+    `in_flight_budget_exhausted` is reservations colliding and clears on its
+    own. Anything else is the account being out of money, which no amount of
+    retrying fixes. On 2026-12-02 the difference cost two debugging sessions,
+    because the remedy hint on both says to add credits.
+    """
+    from shoesearch.llm.openrouter import is_out_of_credit
+
+    in_flight = {"code": 402, "metadata": {"reason": "in_flight_budget_exhausted"}}
+    broke = {"code": 402, "metadata": {"reason": "insufficient_credits"}}
+    assert not is_out_of_credit(402, in_flight)
+    assert is_out_of_credit(402, broke)
+    assert is_out_of_credit(402, None)
+    assert not is_out_of_credit(429, broke)
+
+
+def test_running_out_of_money_fails_at_once_and_says_what_to_check() -> None:
+    """A balance is not a key limit, and the message must not let them blur.
+
+    The key reported `limit 20` and `limit_remaining 10.9579` while the
+    balance was about $0.002, and reading the first as the second is what
+    produced two wrong diagnoses.
+    """
+    api = backend()
+    api._post_once = _Flaky(
+        [
+            OpenRouterError(
+                "needs more credits",
+                status=402,
+                detail={"code": 402, "metadata": {"reason": "insufficient_credits"}},
+            )
+        ]
+        * 99
+    )
+    with pytest.raises(OpenRouterError, match="cap and not a balance"):
+        api._post("/chat/completions", {})
+    # Fails on the first attempt: retrying an empty account only wastes time.
+    assert api._post_once.calls == 1

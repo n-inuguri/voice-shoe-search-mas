@@ -107,6 +107,26 @@ def upstream_statuses(detail: object) -> tuple[int, ...]:
     )
 
 
+#: A 402 means one of two unrelated things and the difference decides whether
+#: waiting helps. `in_flight_budget_exhausted` is reservations colliding and
+#: clears on its own; anything else is the account being out of money, which no
+#: amount of retrying fixes. Both arrive as 402 and both mention credits, which
+#: cost two debugging sessions on 2026-12-02 before the balance was measured
+#: rather than inferred from the message.
+OUT_OF_CREDIT = 402
+
+
+def is_out_of_credit(status: int | None, detail: object) -> bool:
+    """Whether a failure means the account has no money, not that it is busy."""
+    if status != OUT_OF_CREDIT:
+        return False
+    if not isinstance(detail, dict):
+        return True
+    metadata = detail.get("metadata")
+    reason = metadata.get("reason") if isinstance(metadata, dict) else None
+    return reason != "in_flight_budget_exhausted"
+
+
 class OpenRouterError(RuntimeError):
     """A request failed in a way the caller cannot recover from."""
 
@@ -115,8 +135,12 @@ class OpenRouterError(RuntimeError):
         message: str,
         status: int | None = None,
         upstream: Sequence[int] = (),
+        detail: object = None,
     ) -> None:
         super().__init__(message)
+        #: The parsed `error` object, where there was one, so a caller can ask
+        #: what *kind* of failure this was without parsing the message text.
+        self.detail = detail
         #: The HTTP status, where there was one, so the retry loop can tell a
         #: busy pool from a malformed request without parsing the message.
         self.status = status
@@ -271,6 +295,19 @@ class OpenRouterBackend:
                 return self._post_once(path, payload)
             except OpenRouterError as error:
                 last = error
+                if is_out_of_credit(error.status, error.detail):
+                    # Say the one thing that is true and actionable. Both kinds
+                    # of 402 mention credits in their remedy hint, and reading
+                    # the hint instead of measuring the balance cost two
+                    # debugging sessions.
+                    raise OpenRouterError(
+                        "OpenRouter has no credit left for this account. This is not "
+                        "the key's spending limit, which is a cap and not a balance: "
+                        "check the balance, not `limit_remaining`. Retrying cannot "
+                        f"help. Original: {error}",
+                        status=error.status,
+                        detail=error.detail,
+                    ) from error
                 if attempt == self.retries or not is_transient(error.status, error.upstream):
                     raise
             # Exponential, with jitter so three variants backing off together
@@ -311,6 +348,7 @@ class OpenRouterBackend:
                 f"HTTP {error.code} from OpenRouter: {raw[:400]}",
                 status=error.code,
                 upstream=upstream_statuses(inner),
+                detail=inner,
             ) from error
         except urllib.error.URLError as error:  # pragma: no cover - network path
             # No status at all: a timeout or a dropped connection, which is
@@ -341,5 +379,6 @@ class OpenRouterBackend:
                 f"OpenRouter returned an error: {json.dumps(detail)}",
                 status=status if isinstance(status, int) else None,
                 upstream=upstream_statuses(detail),
+                detail=detail,
             )
         return body
