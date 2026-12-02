@@ -12,6 +12,63 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-02: the ladder draws the curve, and the rung that stopped was not out of money
+
+- Question: does the V1-versus-multi-agent gap move with model capability, and where?
+- Setup (models, data, seed, commit): `eval/runs/hosted-qwen3-{14b,32b}.json` at `fb2a5db`,
+  held out, 40 targets x 1 seed x V1-full/V2-full/V3, menu shipped, temperature 0,
+  `reasoning: {enabled: false}`, provider pinned `deepinfra/fp8`, talker and shopper local so
+  exactly one thing moves. Local baseline `eval/runs/heldout-*.json`, restricted to seed 17.
+- Result (numbers): **best-turn constraint precision@5, V3 minus V1-full, is monotone in
+  capability**: local `qwen3:8b` **-0.035** (9-12, p=0.6636), `qwen3-14b` **+0.005** (10-8,
+  p=0.8145), `qwen3-32b` **+0.055** (16-8, p=0.1516), `claude-sonnet-5.5` **+0.125** (22-6,
+  **p=0.0037**). The paired win counts rise in the same order. Only the Sonnet arm clears
+  p < 0.05, so **the gate's verdict is unchanged**, but the sign flips between 8B and 14B and
+  the magnitude grows at every step. Ladder spend **$0.61** for the two Qwen rungs, against
+  $7.03 for the Sonnet point.
+- What it means / next step: D62 could say only that a scale boundary **exists**; four points
+  in order say roughly **where** it is, for about $0.20 of new spend. Recorded with three
+  caveats built into `eval/hosted_report.py` rather than left to memory: **(a)** the 8B row is
+  the *local* arm on Ollama and Metal, because the hosted `qwen3-8b` replication control the
+  plan specified was never run, so the bottom point differs in serving stack as well as size
+  and is a baseline rather than a rung; **(b)** on the 14b arm **V1-full and V2-full returned
+  the identical page on 36 of 40 targets**, so that arm's V2 rows are near-vacuous -- M2's
+  recorded fault returning, and the report now *detects* it rather than relying on a reader
+  noticing an ordinary-looking tie; **(c)** n=40 at one seed throughout.
+- Separately, the reasoning question from 2026-12-01 is **settled**: `reasoning_tokens` is
+  **0 across all 2,822 calls** that carry the field. The 235b rung is not thinking. What it
+  does instead is sharper: its **median call is normal** (37 tokens against the 32b rung's
+  26), and **31 of 458 calls (6.8%) generate to the pinned endpoint's 16,384-token ceiling**
+  and are cut off mid-answer. One tail explains the 4x mean tokens, the 2,398 s turn and why
+  40 sessions cost 4x what 120 cost on 14b. A truncated call is billed, slow, and shaped like
+  a result. Note the ceiling is the **endpoint's** `max_completion`, shared by all three rungs
+  under `deepinfra/fp8`, so the pin is tight on tier as well as quantisation and the 14b and
+  32b rungs simply never approached it (max 179 and 232).
+
+## 2026-12-02: a request refused for its reservation, not for its cost
+
+- Question: rung 3 died three passes running on HTTP 402 and the error's remedy hint said to
+  add credits. Was the account actually out of money?
+- Setup (models, data, seed, commit): `GET /api/v1/key`, then single live calls against
+  `qwen/qwen3-235b-a22b-2507`, `qwen3-14b` and `qwen3-32b`, provider pinned `deepinfra/fp8`.
+- Result (numbers): **no.** The key reports `limit 20`, `usage 9.0421`,
+  **`limit_remaining 10.9579`**. One call to the 235b rung with **no `max_tokens` is refused**;
+  the identical call with **`max_tokens=2048` succeeds for $0.000002**; at `12000` it is
+  refused again; and **14b and 32b both succeed uncapped**. Endpoint metadata explains the
+  asymmetry: `qwen3-235b-a22b-2507` advertises a **235,929-token** completion window against
+  far smaller ones on the cheaper rungs.
+- What it means / next step: **OpenRouter reserves credit against the worst-case completion
+  before a call runs**, so an uncapped request on a model with a very large completion window
+  is refused on the *reservation* while the same account funds the smaller rungs without
+  trouble. Nothing was out of money and no credit purchase was needed. `--max-tokens` now
+  exists and the ladder passes **2048**, which is 9x the largest completion either finished
+  rung produced (232), so it would have been inert for them and truncates nothing legitimate
+  on rung 3 while cutting the runaway calls short. **Not counted in the apparatus tally**: the
+  code did the right thing by refusing to retry a 402. The fault was mine, in the advice --
+  I read the error's remedy hint and recommended adding credits without testing it, which is
+  the assumption-instead-of-verification this project exists to catch, in prose rather than in
+  Python. Caught because the owner checked the number and asked.
+
 ## 2026-12-01 (evening): the retry knew HTTP's transient codes, not the provider's
 
 - Question: with the bare `TimeoutError` caught and patience raised to 8 attempts, does the

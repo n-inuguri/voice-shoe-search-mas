@@ -28,6 +28,20 @@ KEY = "test-key-not-a-real-one"
 
 
 def backend(**kwargs) -> OpenRouterBackend:  # noqa: ANN003
+    """A backend that never waits, unless a test explicitly asks it to.
+
+    The default is deliberate. `test_an_error_object_in_a_200_is_not_treated_
+    as_a_reply` was written before the retry existed and feeds the backend a
+    body carrying code 502, which the retry later made *transient*: the test
+    went from one immediate call to nine calls over about eight minutes, kept
+    passing because it still raised in the end, and added that time to every
+    run of the suite. A test that cannot show you its meaning changed is the
+    same shape as a control that cannot fail. Waiting is now opt-in, so no
+    unit test can sleep for real by accident, and the one test about backoff
+    passes its own `sleep` and keeps it.
+    """
+    kwargs.setdefault("backoff_s", 0.0)
+    kwargs.setdefault("sleep", lambda _s: None)
     return OpenRouterBackend("qwen/qwen3-32b", api_key=KEY, **kwargs)
 
 
@@ -192,8 +206,14 @@ def test_an_error_object_in_a_200_is_not_treated_as_a_reply(monkeypatch) -> None
         "shoesearch.llm.openrouter.urllib.request.urlopen",
         lambda request, timeout: _FakeHTTPResponse(body),  # noqa: ARG005
     )
+    arm = backend()
     with pytest.raises(OpenRouterError, match="upstream is down"):
-        backend().complete("hello")
+        arm.complete("hello")
+    # A 502 inside a 200 is transient, so it is retried to exhaustion and then
+    # raised. Asserted rather than assumed: without this the test passes
+    # identically whether the retry runs 0 times or 8, which is how it came to
+    # spend eight minutes of every suite run unnoticed.
+    assert arm.retries_used == arm.retries
 
 
 def test_post_sends_the_key_as_a_bearer_header(monkeypatch) -> None:  # noqa: ANN001
@@ -479,3 +499,24 @@ def test_a_provider_that_reports_no_reasoning_detail_reads_as_zero(monkeypatch) 
         body = {"choices": [{"message": {"content": "hi"}}], "usage": usage}
         monkeypatch.setattr(arm, "_post", lambda path, payload, b=body: b)
         assert arm.complete("hello").reasoning_tokens == 0
+
+
+def test_a_completion_ceiling_is_sent_and_recorded_when_asked_for() -> None:
+    """The ceiling is part of what an arm ran, so it belongs in the run file.
+
+    It does two jobs. OpenRouter reserves credit against the worst-case
+    completion before a call runs, so a model advertising a 235k window is
+    refused on the reservation while cheaper rungs with smaller windows are
+    not -- which is what stopped the 235b rung on 2026-12-02 with $10.96 of
+    key headroom unspent. And it bounds a model that does not stop.
+    """
+    capped = backend(max_tokens=2048)
+    assert capped._payload("hello")["max_tokens"] == 2048
+    assert capped.resolved_options["max_tokens"] == 2048
+
+
+def test_no_ceiling_is_sent_when_none_is_asked_for() -> None:
+    """The first two rungs ran uncapped and must stay reproducible as they ran."""
+    plain = backend()
+    assert "max_tokens" not in plain._payload("hello")
+    assert "max_tokens" not in plain.resolved_options

@@ -138,6 +138,7 @@ class OpenRouterBackend:
         providers: tuple[str, ...] = (),
         options: dict[str, Any] | None = None,
         reasoning: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
         retries: int = 8,
         backoff_s: float = 5.0,
         max_backoff_s: float = 120.0,
@@ -158,6 +159,16 @@ class OpenRouterBackend:
         #: Thinking control. ``None`` sends nothing (the model's default).
         #: ``{"enabled": False}`` asks for it off, which only some models obey.
         self.reasoning = reasoning
+        #: A ceiling on the completion, which does two separate jobs. OpenRouter
+        #: *reserves* credit against the worst case before a call runs, and with
+        #: no ceiling that worst case is the model's whole completion window:
+        #: `qwen3-235b-a22b-2507` advertises 235,929 tokens and its requests were
+        #: refused outright on 2026-12-02 while the cheaper rungs, whose windows
+        #: are far smaller, ran untouched. It also bounds a model that does not
+        #: stop: 31 of 458 calls on that rung generated to the pinned endpoint's
+        #: 16,384-token ceiling and were cut off mid-answer, which is a failure
+        #: that is billed, slow and shaped like a result.
+        self.max_tokens = max_tokens
         #: How many times a transient failure is waited out before the batch
         #: is allowed to die. Eight attempts, doubling from 5 s and capped at
         #: ``max_backoff_s`` each, is about nine minutes of patience in total.
@@ -191,6 +202,8 @@ class OpenRouterBackend:
         }
         if self.reasoning is not None:
             resolved["reasoning"] = self.reasoning
+        if self.max_tokens is not None:
+            resolved["max_tokens"] = self.max_tokens
         resolved["retries"] = self.retries
         return resolved
 
@@ -207,6 +220,8 @@ class OpenRouterBackend:
         }
         if self.reasoning is not None:
             payload["reasoning"] = self.reasoning
+        if self.max_tokens is not None:
+            payload["max_tokens"] = self.max_tokens
         if self.providers:
             payload["provider"] = {
                 "order": list(self.providers),

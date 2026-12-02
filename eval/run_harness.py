@@ -90,6 +90,7 @@ class HostedArm:
     providers: tuple[str, ...] = ()
     temperature: float | None = 0.0
     reasoning: dict | None = None
+    max_tokens: int | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -98,6 +99,7 @@ class HostedArm:
             "providers": list(self.providers),
             "temperature": self.temperature,
             "reasoning": self.reasoning,
+            "max_tokens": self.max_tokens,
         }
 
 
@@ -194,6 +196,7 @@ def make_backends(backend: str, config, hosted: HostedArm | None = None):  # noq
             providers=hosted.providers,
             options=options,
             reasoning=hosted.reasoning,
+            max_tokens=hosted.max_tokens,
         )
         if hosted.talker_model == LOCAL_TALKER:
             # Mixed on purpose: hosted reasoner, local talker. See HostedArm.
@@ -207,6 +210,7 @@ def make_backends(backend: str, config, hosted: HostedArm | None = None):  # noq
                 providers=hosted.providers,
                 options=options,
                 reasoning=hosted.reasoning,
+                max_tokens=hosted.max_tokens,
             ),
         )
     shared = FakeLLM(handler=fake_handler)
@@ -533,6 +537,17 @@ def main(argv: list[str] | None = None) -> int:
         "set an effort. Omitted means the model's own default",
     )
     parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="ceiling on each completion. Two jobs: OpenRouter reserves credit "
+        "against the worst case before a call runs, and a model with a 235k "
+        "completion window is refused outright on that reservation while "
+        "smaller ones are not; and it bounds a model that does not stop. "
+        "Omitted means no ceiling, which is what the first two ladder rungs "
+        "ran with -- inert for them, since neither exceeded 232 tokens",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -582,6 +597,7 @@ def main(argv: list[str] | None = None) -> int:
             providers=tuple(p.strip() for p in args.provider.split(",") if p.strip()),
             temperature=None if args.no_temperature else 0.0,
             reasoning=reasoning,
+            max_tokens=args.max_tokens,
         )
         meter = SpendMeter(args.max_spend)
         if not hosted.providers:
