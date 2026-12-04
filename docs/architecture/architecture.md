@@ -24,7 +24,7 @@ Non-goals for v1: production hardening, real customer data, carts or payments, s
 | Speech to text | Transcribe push-to-talk audio | faster-whisper (model size from a benchmark) | Local and open-source; compare small and medium models |
 | Text to speech | Assistant voice and simulated shopper audio | An open TTS model (Kokoro or Piper: verify license and status), or macOS `say` for the first cut | |
 | Model router | One entry point for every LLM and VLM call; backend chosen by config | A thin Python module | Emits a trace span per call. Enforces spend caps on hosted backends. |
-| Architectures | V0 to V4 behind one interface | Python; LangGraph for the orchestration in V1 to V4 (D13, proposed) | See section 4. V0 uses no framework. |
+| Architectures | V0 to V4 behind one interface | Python; LangGraph for the orchestration in V1 to V3 (D13, confirmed 2026-11-19) | See section 4. V0 uses no framework, and neither does V4 (D51). |
 | Session state | Turns, shown items, likes and dislikes, preference summary | In memory, persisted to SQLite | |
 | Trace store | One span per agent, tool and model call | JSONL or SQLite, OpenTelemetry-style attribute names | Feeds evaluation and failure labelling |
 | API and UI | Session API and a results grid with push-to-talk | FastAPI; minimal web UI (decide in M2) | |

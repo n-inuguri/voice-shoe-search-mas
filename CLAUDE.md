@@ -33,7 +33,7 @@ Read these before doing anything: `docs/architecture/architecture.md`, `docs/dec
 - Everything an architecture does goes through the shared interface. Every model call goes through the model router and emits a trace span.
 - Seeds live in config. Cache expensive artifacts under `data/cache`, keyed by content hash.
 - Python 3.12 or newer, uv, pytest, FastAPI, type hints.
-- **Orchestration uses LangGraph for V1 to V4 (D13, proposed).** V0, the model router, retrieval tools, tracing and the eval harness stay framework-free. Every model call still goes through the model router, so nothing is hidden from the trace. Do not add CrewAI or a second agent framework. Verify the current LangGraph version and license before adding it, and measure framework overhead separately from model latency.
+- **Orchestration uses LangGraph for V1 to V3 (D13, confirmed 2026-11-19).** V0 and **V4** (D51), the model router, retrieval tools, tracing and the eval harness stay framework-free. Every model call still goes through the model router, so nothing is hidden from the trace. Do not add CrewAI or a second agent framework. Verify the current LangGraph version and license before adding it, and measure framework overhead separately from model latency.
 - Plan before large changes. Keep commits small. Write tests for retrieval and metrics.
 - Record findings in `docs/lab-notebook.md` as they happen: dated bullets with numbers and the config used. This feeds the blog posts and the technical report.
 - When a decision changes, update `docs/decisions.md`. Do not silently diverge from the architecture.
