@@ -15,8 +15,14 @@ from shoesearch.config import load_config
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Imported for the choices rather than retyped: this list was a second copy
+    # of ``app.VARIANTS`` and a variant added to one of them was absent from
+    # the other, which is how V4 stayed unreachable from the browser after it
+    # had been measured, reported and written up.
+    from shoesearch.api.app import VARIANTS
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", default="v2", choices=("v0", "v1", "v2", "v3"))
+    parser.add_argument("--variant", default="v2", choices=VARIANTS)
     parser.add_argument("--model", default="fashion", help="a key from [embedding.models]")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

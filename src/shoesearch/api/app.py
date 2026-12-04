@@ -64,7 +64,7 @@ WEB_ROOT = Path(__file__).resolve().parents[3] / "web"
 
 #: Every architecture the UI can serve. The harness uses upper case ("V0") and
 #: this uses lower; they are the same set and both are checked against it.
-VARIANTS = ("v0", "v1", "v2", "v3")
+VARIANTS = ("v0", "v1", "v2", "v3", "v4")
 
 #: How long a synthesised clip stays fetchable. The browser asks for it
 #: immediately after the event that announces it, so this only has to outlive
@@ -225,7 +225,13 @@ async def stream_turn(live: Live, session_id: str, wav: bytes) -> AsyncIterator[
     yield sse({"type": "turn_end", "turn": session.turn_number, "shown": len(session.shown)})
 
 
-def build_architecture(variant: str, tools, router, config: Config):  # noqa: ANN001, ANN201
+def build_architecture(  # noqa: ANN201
+    variant: str,
+    tools,  # noqa: ANN001
+    router,  # noqa: ANN001
+    config: Config,
+    tracer: Tracer | None = None,
+):
     """The variant the UI serves, wired to its tools and its router.
 
     Split out of ``build_live`` so it can be tested without an index and a
@@ -238,9 +244,16 @@ def build_architecture(variant: str, tools, router, config: Config):  # noqa: AN
     from shoesearch.agents.v1_agent import V1Agent
     from shoesearch.agents.v2_talker_reasoner import V2TalkerReasoner
     from shoesearch.agents.v3_specialist_team import V3SpecialistTeam
+    from shoesearch.agents.v4_router import V4Router
 
     if variant == "v0":
-        return V0Pipeline(tools, Vocabulary.from_catalogue(config))
+        # ``top_k`` from the config rather than the constructor default. They
+        # agree today at 10, so this fixes nothing now; it stops the browser's
+        # V0 from being a differently-configured V0 the moment the config
+        # moves, which is the shape of the one product bug this file produced.
+        return V0Pipeline(
+            tools, Vocabulary.from_catalogue(config), top_k=config.retrieval.top_k
+        )
     # S2 costs a model call and it belongs to the architecture that chose it,
     # so the rewriter takes that architecture's own router (D42).
     tools.attach_rewriter(router)
@@ -250,6 +263,20 @@ def build_architecture(variant: str, tools, router, config: Config):  # noqa: AN
         return V2TalkerReasoner(tools, router)
     if variant == "v3":
         return V3SpecialistTeam(tools, router)
+    if variant == "v4":
+        # Both branches are built through this same function, so the browser
+        # routes between exactly the V0 and V1 it would otherwise serve rather
+        # than near-copies of them, which is what the harness does and why
+        # (D51). The classifier's vocabulary is read off the V0 branch that
+        # already built it: the two cannot drift apart, and the catalogue is
+        # not queried twice at startup.
+        cheap = build_architecture("v0", tools, router, config, tracer)
+        return V4Router(
+            cheap=cheap,
+            capable=build_architecture("v1", tools, router, config, tracer),
+            vocabulary=cheap.vocabulary,
+            tracer=tracer,
+        )
     raise KeyError(f"unknown variant {variant!r}; have {sorted(VARIANTS)}")
 
 
@@ -300,7 +327,7 @@ def build_live(
     if variant == "v3":
         roles.update(dict.fromkeys(("intent", "preference", "retrieval", "critic"), backend))
     router = ModelRouter(roles, default="agent", tracer=tracer)
-    architecture = build_architecture(variant, tools, router, config)
+    architecture = build_architecture(variant, tools, router, config, tracer)
 
     live = Live(
         config=config,

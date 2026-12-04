@@ -245,7 +245,33 @@ def test_stored_audio_is_evicted_rather_than_growing_without_bound() -> None:
     assert ids[0] not in live.audio
 
 
-def test_every_thinking_variant_gets_a_rewriter_wired() -> None:
+class RecordingTools:
+    """Stands in for ``CatalogueTools``, recording only what gets wired to it."""
+
+    def __init__(self) -> None:
+        self.routers: list[object] = []
+
+    def attach_rewriter(self, router, role: str = "retrieval") -> None:  # noqa: ANN001
+        self.routers.append(router)
+
+
+@pytest.fixture
+def no_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the V0-shaped variants build without an ingested catalogue on disk.
+
+    ``Vocabulary.from_catalogue`` is the only thing in ``build_architecture``
+    that touches the database, and this suite's whole point is that the API
+    wiring is testable without weights, audio or data.
+    """
+    from shoesearch.agents.v0_pipeline import Vocabulary
+
+    vocabulary = Vocabulary.from_values(categories=("Shoes",), materials=("Leather",))
+    monkeypatch.setattr(
+        Vocabulary, "from_catalogue", classmethod(lambda cls, config: vocabulary)  # noqa: ARG005
+    )
+
+
+def test_every_thinking_variant_gets_a_rewriter_wired(no_catalogue: None) -> None:
     """S2 raises rather than silently doing S1 when no rewriter is attached,
     which is the right design and made this a 500 instead of a wrong answer.
 
@@ -253,16 +279,15 @@ def test_every_thinking_variant_gets_a_rewriter_wired() -> None:
     ``search_rewritten`` died in the browser while the identical turn passed
     under eval -- the measurement and the product disagreeing about what the
     system is. V0 is excluded because it has no tools and no model call.
+
+    V4 wires the rewriter more than once, because it builds its own V1 branch
+    through this same function and that branch wires one too. Asserted as
+    "every wiring used this architecture's router" rather than "exactly one
+    wiring", since the second is a fact about the call graph and the first is
+    the property D42 actually asks for.
     """
     from shoesearch.api.app import VARIANTS, build_architecture
     from shoesearch.config import Config
-
-    class RecordingTools:
-        def __init__(self) -> None:
-            self.routers: list[object] = []
-
-        def attach_rewriter(self, router, role: str = "retrieval") -> None:  # noqa: ANN001
-            self.routers.append(router)
 
     for variant in VARIANTS:
         if variant == "v0":
@@ -270,7 +295,80 @@ def test_every_thinking_variant_gets_a_rewriter_wired() -> None:
         tools = RecordingTools()
         router = object()
         build_architecture(variant, tools, router, Config())
-        assert tools.routers == [router], f"{variant} never wired a rewriter"
+        assert tools.routers, f"{variant} never wired a rewriter"
+        assert all(r is router for r in tools.routers), f"{variant} wired a foreign router"
+
+
+def test_v4_is_reachable_from_the_browser(no_catalogue: None) -> None:
+    """V4 is the one architecture in this study that beat what it replaced,
+    and for a milestone it was the only one the UI could not serve: it existed
+    in the harness, in the report and in the blog, and not in the product."""
+    from shoesearch.agents.v0_pipeline import V0Pipeline
+    from shoesearch.agents.v1_agent import V1Agent
+    from shoesearch.agents.v4_router import V4Router
+    from shoesearch.api.app import build_architecture
+    from shoesearch.config import Config
+
+    built = build_architecture("v4", RecordingTools(), object(), Config())
+
+    assert isinstance(built, V4Router)
+    assert isinstance(built.cheap, V0Pipeline)
+    assert isinstance(built.capable, V1Agent)
+
+
+def test_v4s_classifier_reads_the_vocabulary_its_own_v0_branch_uses(
+    no_catalogue: None,
+) -> None:
+    """The router decides by parsing the turn with V0's vocabulary, so a
+    classifier holding a *different* vocabulary from the branch it routes to
+    would send turns to a V0 that disagrees about what they said. Identity,
+    not equality: two equal vocabularies built separately would still drift
+    the moment one of the two construction paths changed."""
+    from shoesearch.api.app import build_architecture
+    from shoesearch.config import Config
+
+    built = build_architecture("v4", RecordingTools(), object(), Config())
+
+    assert built.vocabulary is built.cheap.vocabulary
+
+
+def test_the_browsers_v0_uses_the_configured_top_k(no_catalogue: None) -> None:
+    """``V0Pipeline`` defaults ``top_k`` to 10 and the config also says 10, so
+    this asserts nothing today. It asserts that they stay the same number: a
+    browser V0 silently retrieving a different depth from the measured V0 is
+    the exact shape of the one product bug this file has produced."""
+    from shoesearch.api.app import build_architecture
+    from shoesearch.config import Config
+
+    config = Config()
+    for variant in ("v0", "v4"):
+        built = build_architecture(variant, RecordingTools(), object(), config)
+        pipeline = built if variant == "v0" else built.cheap
+        assert pipeline.top_k == config.retrieval.top_k
+
+
+def test_the_server_offers_every_variant_the_app_can_build(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """These were two hand-written lists and they disagreed. V4 was in the
+    app's and absent from the CLI's, which is a variant you can construct and
+    cannot ask for.
+
+    Read off the parser's own rejection message rather than by starting the
+    server once per variant, which would want a catalogue, an encoder and
+    Ollama to say something this file can establish for free.
+    """
+    from shoesearch.api.__main__ import main
+    from shoesearch.api.app import VARIANTS
+
+    with pytest.raises(SystemExit) as raised:
+        main(["--variant", "v9"])
+    assert raised.value.code == 2
+
+    offered = capsys.readouterr().err
+    assert "invalid choice: 'v9'" in offered
+    for variant in VARIANTS:
+        assert variant in offered, f"{variant} is not offered by the server"
 
 
 def test_the_ui_defaults_to_the_variant_that_reaches_results_first() -> None:
@@ -293,4 +391,4 @@ def test_an_unknown_variant_fails_before_anything_expensive_loads() -> None:
     with pytest.raises(KeyError, match="unknown variant"):
         build_live(variant="v9", warm=False)
 
-    assert VARIANTS == ("v0", "v1", "v2", "v3")
+    assert VARIANTS == ("v0", "v1", "v2", "v3", "v4")
