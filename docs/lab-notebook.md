@@ -12,7 +12,63 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-04: a spending cap is not a balance, and the ladder closes at three rungs
+
+- Question: rung 3 was still refused with `limit_remaining` reading $10.96. Was the account
+  out of money after all, and if so why did the two cheaper rungs run?
+- Setup (models, data, seed, commit): `GET /api/v1/key`, then a bracket of single live calls
+  against `qwen/qwen3-14b` varying only `max_tokens`, so the only thing changing between an
+  accepted and a refused request is the size of the credit reservation.
+- Result (numbers): **yes, it was out of money, and the entry below this one is wrong.** The
+  bracket places the spendable balance between two adjacent reservations:
+  `max_tokens` 4000 (reserving ~$0.00096) **accepted**, 5000 (~$0.0012) **refused**. OpenRouter's
+  own affordability message is consistent and sharper -- "you requested up to 20000 tokens,
+  but can only afford 5881", which at $0.24/M output is **$0.0014**. So the balance is about
+  **a tenth of a cent**, not $10.96. The confirmation came by accident and is the cleanest
+  part of the measurement: the owner raised the key's cap by $5, and `limit` went 20 -> 25
+  and `limit_remaining` 10.95 -> 15.95 while `usage` stayed at 9.0502 and the affordability
+  ceiling did not move at all.
+- What it means / next step: **`limit` and `limit_remaining` are a spending cap on the key,
+  not a balance.** The cap answers "how much is this key permitted to spend"; it is set by
+  hand, costs nothing, and funds nothing. The account's purchased credit is a separate
+  figure this key cannot read (`/api/v1/credits` returns 403 for a non-management key), which
+  is why the wrong number was the only number visible. `usage: 9.05` was the tell in
+  hindsight: it is approximately everything the account was ever funded with. The 402 body
+  also names the real source, `limit_source: "openrouter_credits"`, and the key endpoint will
+  cheerfully report `effective_budget.scope: "key_limit"` with $15.95 remaining while refusing
+  a $0.0012 reservation -- which is itself proof the binding budget is not the key's.
+- **Both effects were real at once, which is why this took three positions to get right.**
+  With ~$0.007 available, 14b's uncapped reservation (~$0.004) fit and 235b's (~$0.07) did
+  not, so "the cheap rungs run and the expensive one does not" looked like evidence that
+  money was not the constraint. The reservation mechanism is real and `--max-tokens 2048`
+  earns its place regardless; it was simply not what stopped rung 3 in the end.
+- **Not an apparatus fault**: no code was wrong and no reported number was ever at risk. It
+  is the same class as 2026-12-02's, a wrong diagnosis of mine in prose rather than in
+  Python, and it is the second time in three days that reading a vendor's own field without
+  testing what it meant produced a confident wrong answer. Caught both times because the
+  owner checked the number and pushed back rather than accepting it.
+- **Rung 3 is abandoned**, not pending: buying credit needed an approval the owner chose not
+  to pursue mid-milestone. It finished V1-full and never started V3, and the ladder's row is
+  V3 minus V1-full, so it contributes **no row at all**, not even a weak one. $0.41 is sunk.
+  `eval/hosted_report.py` now says this where the rung's row would have been, reading the
+  session count and the spend off the partial file rather than quoting them (D53). D63 moves
+  to **Agreed** with a fourth caveat: three Qwen points order a trend without establishing
+  one. Total cloud spend **$9.05 of the 100 USD cap**, and the ladder is finished.
+- `eval/figures.py` gains `h7-scaling.png`, the curve as a dot-and-interval plot on an ordinal
+  axis. Ordinal, not a size axis: the frontier arm publishes no parameter count and a
+  mixture-of-experts rung's total parameters are not comparable with a dense rung's anyway, so
+  even spacing with the family boundary drawn in is honest where a size axis would invent
+  precision. Its points come from `hosted_report`'s own functions rather than a second copy of
+  the arithmetic, so the figure and the table cannot drift apart. 553 tests pass.
+
 ## 2026-12-02: the ladder draws the curve, and the rung that stopped was not out of money
+
+*(Corrected 2026-12-04: the second half of this title is false, and so is this entry's
+"Nothing was out of money and no credit purchase was needed". The account held about $0.001.
+The reservation effect it describes is real and `--max-tokens` is kept on its own merits, but
+it was not what stopped rung 3. Left standing rather than rewritten, with the measurement that
+overturns it directly above, because M3's recorded lesson was a checklist that asserted a
+superseded decision and the fix for that is a visible correction, not a clean record.)*
 
 - Question: does the V1-versus-multi-agent gap move with model capability, and where?
 - Setup (models, data, seed, commit): `eval/runs/hosted-qwen3-{14b,32b}.json` at `fb2a5db`,

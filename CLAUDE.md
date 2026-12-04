@@ -368,7 +368,22 @@ Stretch:
       untouched, but **V3 still picks it 0 of 238**, so a tool named in the prompt beats a
       better model too. **Spend: $7.03 on the arm plus $1.13 on smokes = $8.16 of the 100
       USD cap, the project's first non-zero spend.** `eval/hosted_report.py` reads the run
-      files at render time, as D53 requires)
+      files at render time, as D53 requires.
+      **Extended 2026-12-04 into a ladder, and closed.** One hosted point cannot tell
+      *needs a frontier model* from *needs a different family* from *one lucky arm*, so two
+      intermediate Qwen rungs were run on one pinned endpoint at `temperature=0` with
+      reasoning off, which is the local configuration **exactly** and the one axis the
+      Sonnet arm missed. V3 minus V1-full on best-turn constraint precision@5 is **monotone**:
+      local `qwen3:8b` -0.035 (9-12, p=0.6636), `qwen3-14b` +0.005 (10-8, p=0.8145),
+      `qwen3-32b` +0.055 (16-8, p=0.1516), `sonnet-5-5` +0.125 (22-6, **p=0.0037**), with the
+      sign flipping between 8B and 14B. **The gate's verdict is unchanged**: only the frontier
+      arm separates. Four caveats, all computed by the report rather than written down: the 8B
+      row is the *local* arm because the hosted `qwen3-8b` control was never run; the 14b
+      arm's V2 rows are near-vacuous at 36 of 40 identical pages; n=40 at one seed; and the
+      `qwen3-235b` rung is **abandoned**, having finished V1-full and never started V3, so it
+      contributes no row at all. That last one is administrative, not a result: the hosted
+      account's credit ran out and buying more needed an approval the owner declined mid-
+      milestone. **Total spend $9.05 of the 100 USD cap.** D63 Agreed; figure `h7-scaling.png`)
 - [x] Settle D49 with a session run: does the better tool distribution actually score better?
       (done 2026-11-27: **no, and the menu does not change.** 240 sessions on dev, both arms
       differing only in the order of the tool menu. The control reproduces D48 exactly on an

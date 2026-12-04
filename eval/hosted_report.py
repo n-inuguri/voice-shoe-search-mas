@@ -336,6 +336,33 @@ def scaling_summary(arms: list[dict], local: dict) -> None:
     print()
 
 
+def attempted(name: str) -> str:
+    """Say how far an unfinished arm got, read from its partial file.
+
+    An arm that is simply absent and an arm that was paid for, started and
+    stopped are different facts, and the second one is the more useful: it
+    says the rung was tried. Every number here comes off the partial file,
+    so the note cannot drift from what is on disk (D53).
+    """
+    path = ROOT / f"eval/runs/hosted-{name}.partial.json"
+    if not path.exists():
+        return f"  {name}: never started"
+    data = json.loads(path.read_text())
+    done = data["sessions"]
+    planned = data["config"]["variants"]
+    finished = sorted({s["architecture"] for s in done})
+    absent = [v for v in planned if v not in finished]
+    spend = data["config"].get("spend_usd", 0.0)
+    return (
+        f"  {name}: started, stopped at {len(done)} of "
+        f"{len(planned) * len({s['target_id'] for s in done})} sessions, ${spend:.4f} spent.\n"
+        f"    finished: {', '.join(finished) or 'nothing'}.  "
+        f"never ran: {', '.join(absent) or 'nothing'}.\n"
+        f"    The ladder's row is V3 minus V1-full, so an arm missing V3 has\n"
+        f"    no row to contribute, weak or otherwise."
+    )
+
+
 def main() -> int:
     local = load_local()
     present = [(n, p) for n, p in ARMS if (ROOT / p).exists()]
@@ -344,8 +371,11 @@ def main() -> int:
         print("no hosted arm on disk yet")
         return 1
     if missing:
-        print(f"not on disk, so not reported: {', '.join(missing)}")
-        print("(a partial run file is never read: a different n would read as a result)\n")
+        print(f"not reported, because no finished run file is on disk: {', '.join(missing)}")
+        print("(a partial file is never read as a result: its n differs from the others')")
+        for name in missing:
+            print(attempted(name))
+        print()
     arms = [report_arm(n, p, local) for n, p in present]
     scaling_summary(arms, local)
     return 0

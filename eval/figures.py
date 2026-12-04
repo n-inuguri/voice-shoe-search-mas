@@ -315,6 +315,123 @@ def h6() -> None:
     save(fig, "h6-router.png")
 
 
+def ladder_points() -> list[dict]:
+    """The scaling curve's points, computed by the report rather than retyped.
+
+    Imported from ``eval.hosted_report`` so the figure and the table cannot
+    disagree: one of them being right and the other stale is exactly the D53
+    failure, and two copies of the same arithmetic is how it happens.
+    """
+    from eval import hosted_report as hr
+
+    local = hr.load_local()
+    arms: list[tuple[str, dict, float, bool]] = []
+    if local:
+        arms.append(("qwen3:8b\nlocal", local, 0.0, False))
+    for name, path in hr.ARMS:
+        if not (ROOT / path).exists():
+            continue
+        data = json.loads((ROOT / path).read_text())
+        arms.append((name, data, data["config"].get("spend_usd", 0.0), True))
+
+    points = []
+    for label, data, spend, hosted in arms:
+        base = hr.score(hr.rows(data, "V1-full", hr.HOSTED_SEED), "prec")
+        v3 = hr.score(hr.rows(data, "V3", hr.HOSTED_SEED), "prec")
+        if not base or not v3:
+            continue
+        n, d, lo, hi, w, ls = hr.paired(v3, base)
+        points.append({
+            "label": label, "n": n, "delta": d, "lo": lo, "hi": hi,
+            "wins": w, "losses": ls, "p": hr.sign_test(w, ls),
+            "spend": spend, "hosted": hosted,
+            "family": "qwen" if "qwen" in label else "other",
+        })
+    return points
+
+
+def h7() -> None:
+    """The scaling curve: V3 minus V1-full as the thinker grows.
+
+    An ordinal x-axis, not a continuous one. Parameter count is not published
+    for the frontier arm and a mixture-of-experts rung's total parameters are
+    not comparable with a dense rung's anyway, so spacing the arms evenly and
+    saying so is honest where a size axis would invent precision.
+    """
+    points = ladder_points()
+    if not points:
+        print("  skipped h7: no hosted arm on disk")
+        return
+    fig, ax = plt.subplots(figsize=(9.2, 5.6))
+    xs = list(range(len(points)))
+
+    ax.axhline(0, color=INK, linewidth=1.0, linestyle=(0, (4, 3)), zorder=1)
+    ax.annotate("V1-full, the single agent", (len(points) - 0.55, 0), xytext=(0, 6),
+                textcoords="offset points", fontsize=9, color=MUTED, ha="right")
+
+    # One hue per class of arm, assigned by what the arm *is* and never by how
+    # it scored: local baseline, Qwen rung, different family.
+    def hue(p: dict) -> str:
+        if not p["hosted"]:
+            return AQUA
+        return BLUE if p["family"] == "qwen" else ORANGE
+
+    for x, p in zip(xs, points, strict=True):
+        colour = hue(p)
+        ax.plot([x, x], [p["lo"], p["hi"]], color=colour, linewidth=2.0,
+                solid_capstyle="round", zorder=2)
+        ax.plot(x, p["delta"], marker="o", markersize=11, color=colour,
+                markeredgecolor="white", markeredgewidth=2, linestyle="none", zorder=3)
+        beats = p["p"] < 0.05 and p["delta"] > 0
+        note = f"{p['delta']:+.3f}\n{p['wins']}-{p['losses']}, p={p['p']:.4f}"
+        ax.annotate(note + ("\nseparated" if beats else ""),
+                    (x, p["hi"]), xytext=(0, 10), textcoords="offset points",
+                    ha="center", va="bottom", fontsize=9, color=INK)
+
+    # The Qwen rungs are one family on one serving stack; the frontier arm is
+    # not, and putting them on one axis without saying so would read as a size
+    # ordering that does not exist.
+    others = [x for x, p in zip(xs, points, strict=True)
+              if p["hosted"] and p["family"] != "qwen"]
+    if others:
+        ax.axvline(min(others) - 0.5, color=GRID, linewidth=1.0, linestyle=(0, (2, 3)))
+
+    ax.set_xticks(xs)
+    ax.set_xticklabels([p["label"] for p in points], fontsize=9.5, color=INK)
+    ax.set_xlim(-0.6, len(points) - 0.4)
+    # Headroom for the three-line annotation above the tallest whisker, which
+    # otherwise runs into the subtitle.
+    span = max(p["hi"] for p in points) - min(p["lo"] for p in points)
+    ax.set_ylim(min(p["lo"] for p in points) - 0.08 * span,
+                max(p["hi"] for p in points) + 0.55 * span)
+    ax.set_ylabel("V3 minus V1-full, best-turn constraint precision@5",
+                  color=MUTED, fontsize=9)
+    handles = [
+        plt.Line2D([], [], color=AQUA, marker="o", linestyle="none",
+                   markersize=9, markeredgecolor="white", markeredgewidth=1.6,
+                   label="local baseline (Ollama, Metal)"),
+        plt.Line2D([], [], color=BLUE, marker="o", linestyle="none",
+                   markersize=9, markeredgecolor="white", markeredgewidth=1.6,
+                   label="Qwen3 rung, hosted, one serving stack"),
+        plt.Line2D([], [], color=ORANGE, marker="o", linestyle="none",
+                   markersize=9, markeredgecolor="white", markeredgewidth=1.6,
+                   label="different family, frontier"),
+    ]
+    legend = ax.legend(handles=handles, loc="upper left", frameon=False,
+                       fontsize=9, handletextpad=0.4)
+    for text in legend.get_texts():
+        text.set_color(INK)
+    style(ax, "The specialist team's gap to the single agent rises with the thinker,\n"
+              "and only the frontier arm separates",
+          "Same 40 held-out targets and the same seed on every arm, vertical bars a paired\n"
+          "bootstrap 95% CI. Monotone in the delta and in the paired win count, with the sign\n"
+          "flipping between 8B and 14B. Three Qwen points do not establish a trend and the\n"
+          "gate's verdict is unchanged. The 8B point is the local arm, not a hosted rung: the\n"
+          "hosted qwen3-8b control was never run. The 235B rung was attempted and abandoned.")
+    fig.tight_layout()
+    save(fig, "h7-scaling.png")
+
+
 def main() -> int:
     print(f"Figures from the run files, into {OUT.relative_to(ROOT)}/\n")
     h1()
@@ -323,6 +440,7 @@ def main() -> int:
     h4()
     h5(false_claim_rates())
     h6()
+    h7()
     print("\nEvery value above is read from eval/runs/*.json at render time (D53).")
     return 0
 
