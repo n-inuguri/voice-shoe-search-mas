@@ -12,6 +12,32 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-04: V4 reaches the browser, a milestone after it won
+
+- Question: the UI serves V0 to V3. V4 is the one architecture in the study that beat what it
+  replaced. Why can nobody click it?
+- Setup (models, data, seed, commit): `src/shoesearch/api/`, `qwen3:8b` through Ollama, the
+  real 50,066-item catalogue and FAISS index, two-turn smoke per branch at `ce867e2`.
+- Result (numbers): **two hand-written variant lists had drifted.** `app.VARIANTS` and the
+  server's `--variant` choices were separate tuples; V4 was in neither, and adding it to one
+  would have produced a variant that can be constructed and cannot be asked for. The server
+  now takes `app.VARIANTS` directly. Smoked end to end: the V0 branch answers in **9 ms** and
+  the V1 branch in **5.4 s over 2 model calls**, the classifier prints its reason per turn
+  (`parse adds a constraint` -> V0, `nothing in the vocabulary matched` -> V1), and
+  `--variant v4` starts and serves a session. 557 tests.
+- What it means / next step: both branches are built through `build_architecture` itself, so
+  the browser routes between **exactly** the V0 and V1 it would otherwise serve rather than
+  near-copies of them, which is D51's point arriving in the product. The classifier reads its
+  vocabulary off the V0 branch that already built it, so the two cannot disagree about what a
+  turn said and the catalogue is not queried twice at startup. The routing decision gets the
+  app's tracer, so the span D54 reports on is emitted in the browser too.
+- **One latent divergence fixed in passing**: the browser's V0 took `top_k` from the
+  constructor default (10) while the harness took it from the config (also 10). It fixes
+  nothing today and stops the served V0 from quietly becoming a differently-configured V0 the
+  first time the config moves. **Not a fault**, since nothing was ever wrong; it is the
+  *shape* of D44, which came out of this same file, and the five new tests exist because this
+  file had almost no coverage for the same reason it had that bug.
+
 ## 2026-12-04: a spending cap is not a balance, and the ladder closes at three rungs
 
 - Question: rung 3 was still refused with `limit_remaining` reading $10.96. Was the account
