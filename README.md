@@ -116,6 +116,31 @@ either side (D27). A turn comes back as server-sent events carrying the same `Ev
 the evaluation harness consumes, so what you see on screen is what the numbers are computed
 from. End to end it takes about 3.4 to 5.0 s per turn against an 8 s budget.
 
+### Watching the hosted arms, without a hosted model
+
+The model ladder (local `qwen3:8b` to `qwen3-14b` to `qwen3-32b` to `sonnet-5-5`) cannot be
+re-run: it was paid for once and the account's balance is spent. It does not need to be. Every
+turn those arms produced, including the pages they showed, is in the run files, so the
+comparison is replayable for nothing:
+
+```bash
+uv run --extra api python -m eval.replay_server
+# then open http://127.0.0.1:8001
+```
+
+Two arms side by side, the same target, the same opening sentence, stepping turn by turn. Each
+tile says whether it satisfies the hidden target's constraints, so the page score can be
+checked by eye rather than taken on trust, and every score is recomputed from the run file by
+the same function the gate uses (D53, D65). Needs no GPU, no Ollama and no credit, only the
+run files and the catalogue.
+
+The clearest example is `7821565-301558` with V3 on both sides. The frontier thinker climbs
+0.2, 0.4, 0.4, 0.6, 0.8, 1.000 across six turns; the local one wanders 0.2, 0.0, 0.2, 0.2,
+0.2, 0.4. **What a bigger model buys the specialist team is not a better first page -- turn 1
+is 0.2 on both -- it is convergence.** `satisfied@5` says "yes" for both arms on that target
+while the pages are 1.000 and 0.400, which is why the report moved to constraint precision
+(D52). The selection lives in the URL, so a walk-through can be linked rather than clicked.
+
 ### Reproducing the measurements
 
 ```bash
@@ -170,6 +195,8 @@ that held.
 - `docs/blog/`: two posts, the second on what happened when the multi-agent result was measured
 - `docs/licenses.md`: dataset and model licenses, including the hosted ones and the gaps in
   what their terms actually say
+- `eval/replay.py` and `eval/replay_server.py`: the replay viewer, which re-derives every
+  page score from the run files rather than displaying a recorded one
 - `docs/claude-code-kickoff.md`: the prompt that started the first build session
 
 ## Planned layout

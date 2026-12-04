@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Replay: the ladder, turn by turn</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body class="replay">
+    <header>
+      <h1>Replay</h1>
+      <span class="health" id="status">loading…</span>
+    </header>
+
+    <section class="controls">
+      <label>Left
+        <select id="left-arm"></select>
+        <select id="left-variant"></select>
+      </label>
+      <label>Right
+        <select id="right-arm"></select>
+        <select id="right-variant"></select>
+      </label>
+      <label class="grow">Target
+        <select id="target"></select>
+      </label>
+      <button id="prev" type="button" class="ghost">&larr; turn</button>
+      <span id="turn-label" class="turn-label">–</span>
+      <button id="next" type="button" class="ghost">turn &rarr;</button>
+    </section>
+
+    <p id="brief" class="brief"></p>
+
+    <main class="panes">
+      <section class="pane" id="left-pane"></section>
+      <section class="pane" id="right-pane"></section>
+    </main>
+
+    <script src="/static/replay.js"></script>
+  </body>
+</html>

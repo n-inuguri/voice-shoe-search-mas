@@ -12,6 +12,33 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-04: the ladder becomes watchable, for nothing
+
+- Question: section 4.9 says the specialist team's gap to the single agent rises with the
+  thinker, and that is four numbers in a table. Can it be *shown*? A live hosted demo is the
+  obvious answer and it is unavailable: the spendable balance is ~$0.001 and buying more needs
+  an approval the owner declined, so the arms cannot be re-run at any price.
+- Setup (models, data, seed, commit): `eval/replay.py`, `eval/replay_server.py`,
+  `web/replay.{html,js}`, 12 tests on synthetic run data. Reads the four finished arms off
+  disk, restricted to seed 17 on every side because the hosted rungs ran one seed. Page scores
+  recomputed from `shown` with the gate's own `constraint_precision_at_k` at k=5, never read
+  from a field. No model, no GPU, no Ollama, no credit.
+- Result (numbers): 480 sessions available across 4 arms x 3 variants, 40 targets both arms
+  ran. The clearest example is **`7821565-301558`** (easy; women's leather ankle boot with a
+  zipper), V3 on both sides: hosted `sonnet-5-5` climbs **0.2, 0.4, 0.4, 0.6, 0.8, 1.000**
+  over six turns while local `qwen3:8b` wanders **0.2, 0.0, 0.2, 0.2, 0.2, 0.4** and ends at
+  0.4. At turn 6 the hosted page is five of five and the local one three of five, and the
+  hosted turn is also *faster* (5,405 ms against 6,654 ms) because it stopped composing.
+  Widest end-to-end gap is `7984070-14654` at 1.000 against 0.200.
+- What it means / next step: **the refinement story is the demo.** The thing a better thinker
+  buys V3 is not a better first page -- turn 1 is 0.2 on both -- it is *convergence*: each turn
+  improves on the last. That is invisible in any single number and obvious in six frames.
+  Two incidental confirmations, neither sought: **`satisfied@5` reads "yes" on both arms** of
+  that target while the page scores are 1.000 and 0.400, which is D52's saturation argument
+  rendered rather than argued; and the target list is ranked by gap on the server, so the
+  default example is chosen by the data rather than by eye. D65. Costs nothing to re-run,
+  which is the point.
+
 ## 2026-12-04: V4 reaches the browser, a milestone after it won
 
 - Question: the UI serves V0 to V3. V4 is the one architecture in the study that beat what it

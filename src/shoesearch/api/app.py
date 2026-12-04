@@ -57,6 +57,7 @@ from shoesearch.agents.interface import (
     Speak,
     Utterance,
 )
+from shoesearch.api.images import resolve_image
 from shoesearch.config import Config, load_config
 from shoesearch.tracing import Tracer
 
@@ -414,16 +415,10 @@ def create_app(live: Live | None = None, **kwargs: Any) -> Any:
 
     @app.get("/api/image/{item_id}.jpg")
     async def image(item_id: str) -> Any:
-        from shoesearch.retrieval.search import fetch_items
-
-        row = fetch_items(state.config, [item_id]).get(item_id)
-        if not row or not row.get("image_path"):
-            return Response(status_code=404)
-        path = state.image_root / str(row["image_path"])
-        # The item id comes from our own index, but the path is still resolved
-        # and checked: a traversal here would serve arbitrary local files.
-        resolved = path.resolve()
-        if not resolved.is_file() or state.image_root.resolve() not in resolved.parents:
+        # Resolution and the traversal check live in ``api.images`` because the
+        # replay viewer serves the same pictures and must not re-derive them.
+        resolved = resolve_image(state.config, state.image_root, item_id)
+        if resolved is None:
             return Response(status_code=404)
         return FileResponse(resolved, media_type="image/jpeg")
 
