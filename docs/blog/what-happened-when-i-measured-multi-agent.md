@@ -64,6 +64,18 @@ are the reason this post is not three paragraphs long.
 > let the post keep the tidier version. The criterion that made the reversal readable was
 > written down before the run, which is the same discipline that made the original failure
 > worth reporting.
+>
+> **Added 2026-12-04.** One point cannot tell *needs a bigger model* from *needs a different
+> company's model* from *got lucky once*, so I ran a ladder inside a single model family,
+> where the only thing changing is size. It cost about twenty cents. The same comparison goes
+> **-0.035** at 8B (lost 9-12), **+0.005** at 14B (10-8), **+0.055** at 32B (16-8) and
+> **+0.125** at the frontier model (22-6, p=0.0037). It rises at every step and the sign flips
+> between 8 and 14 billion. Only the top arm clears the bar, so the verdict above still stands
+> as written; what changes is that I can now say the boundary is somewhere above 32B on this
+> task rather than only that it exists somewhere. Three points inside one family is an
+> ordering and not a trend: the ladder is missing its control, the hosted copy of the local
+> 8B model, and its top rung was abandoned part-way when the hosted account ran out of credit.
+> I am leaving both gaps visible rather than running a fifth arm to tidy the picture.
 
 ---
 
