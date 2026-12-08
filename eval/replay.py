@@ -38,6 +38,18 @@ ROOT = Path(__file__).resolve().parents[1]
 #: to check the number against the wrong five.
 K = 5
 
+#: Every architecture the held-out batch ran, in the order they were built.
+#: The ladder arms carry only the three that ran under tool parity, because
+#: that is the comparison the hosted money was spent on; this is the other
+#: question people ask, which is what the five architectures do differently on
+#: one target. Both are answered from run files already on disk.
+ALL_VARIANTS = ("V0", "V1", "V1-full", "V2-full", "V3", "V4")
+
+#: The label for the arm carrying all of them. Named for what it holds rather
+#: than for its thinker, because V0 makes no model call at all and filing it
+#: under a model name would be a quiet untruth.
+LOCAL_ALL = "all architectures (local)"
+
 
 @dataclass(frozen=True)
 class Arm:
@@ -72,6 +84,11 @@ def load_arms(root: Path | None = None) -> dict[str, Arm]:
     A rung whose file is missing is absent rather than empty: the viewer
     offers what was actually run. Partial files are not read, for the reason
     ``hosted_report`` does not read them either.
+
+    The last arm is not a rung. It carries all six architectures from the same
+    held-out batch, so the viewer answers "what do V0 to V4 do differently"
+    as well as "what does a bigger thinker buy". It is appended rather than
+    inserted so the ladder's default comparison is unchanged.
     """
     root = root or ROOT
     arms: dict[str, Arm] = {}
@@ -90,7 +107,28 @@ def load_arms(root: Path | None = None) -> dict[str, Arm]:
             continue
         thinker = data["config"].get("agent_model") or name
         arms[name] = Arm(name, thinker, True, sessions)
+
+    every = load_all_variants(root)
+    if every:
+        arms[LOCAL_ALL] = Arm(LOCAL_ALL, "qwen3:8b, and none in V0", False, every)
     return arms
+
+
+def load_all_variants(root: Path | None = None) -> list[dict]:
+    """Held-out sessions for every architecture, at the one shared seed.
+
+    Restricted to ``HOSTED_SEED`` like everything else here, which costs
+    nothing: all six ran the same 40 targets at that seed, so each pair is
+    still paired on target.
+    """
+    root = root or ROOT
+    sessions: list[dict] = []
+    for variant in ALL_VARIANTS:
+        path = root / f"eval/runs/heldout-{variant}.json"
+        if not path.exists():
+            continue
+        sessions.extend(_seeded(json.loads(path.read_text())["sessions"]))
+    return sessions
 
 
 def find(arm: Arm, variant: str, target_id: str) -> dict | None:

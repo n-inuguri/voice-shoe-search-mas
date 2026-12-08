@@ -5,7 +5,6 @@
  * and must not be able to disagree with it.
  */
 
-const VARIANTS = ["V1-full", "V2-full", "V3"];
 const el = (id) => document.getElementById(id);
 const state = { arms: [], targets: [], turn: 0, left: null, right: null };
 
@@ -106,7 +105,7 @@ function renderPane(node, view, turnIndex) {
   title.textContent = `${view.variant} · ${view.thinker}`;
   const score = document.createElement("span");
   score.className = "score";
-  score.textContent = `best page ${view.best_page === null ? "–" : view.best_page.toFixed(3)}`;
+  score.textContent = `best page ${view.best_page === null ? "n/a" : view.best_page.toFixed(3)}`;
   head.append(title, score);
 
   const meta = document.createElement("p");
@@ -127,7 +126,7 @@ function renderPane(node, view, turnIndex) {
   line.className = "meta";
   line.textContent =
     `turn ${turn.turn} · ${turn.strategy || "no search"} · ` +
-    `page ${turn.precision === null ? "–" : turn.precision.toFixed(3)} · ${turn.ms} ms`;
+    `page ${turn.precision === null ? "n/a" : turn.precision.toFixed(3)} · ${turn.ms} ms`;
 
   const grid = document.createElement("div");
   grid.className = "grid";
@@ -160,7 +159,7 @@ async function load() {
 
   const constraints = a?.constraints || b?.constraints || {};
   el("brief").textContent =
-    `${target} (${a?.band || b?.band}) wants — ${constraintText(constraints)}`;
+    `${target} (${a?.band || b?.band}) wants: ${constraintText(constraints)}`;
   render();
 }
 
@@ -174,7 +173,25 @@ function render() {
   remember();
 }
 
+/* The variant list belongs to the arm, not to the page. The ladder arms ran
+ * the three parity architectures; the all-architectures arm ran six. A fixed
+ * list would offer a variant the selected arm never ran, and the comparison
+ * would come back empty with nothing on screen to say why. */
+function variantsFor(label) {
+  return state.arms.find((arm) => arm.label === label)?.variants ?? [];
+}
+
+function syncVariants(armId, variantId, fallback) {
+  const options = variantsFor(el(armId).value);
+  fill(el(variantId), options);
+  if (!options.includes(el(variantId).value) && options.includes(fallback)) {
+    el(variantId).value = fallback;
+  }
+}
+
 async function loadTargets() {
+  syncVariants("left-arm", "left-variant", "V3");
+  syncVariants("right-arm", "right-variant", "V3");
   const left = el("left-arm").value;
   const right = el("right-arm").value;
   const data = await get(
@@ -206,8 +223,6 @@ async function start() {
   const labels = state.arms.map((a) => a.label);
   fill(el("left-arm"), labels);
   fill(el("right-arm"), labels);
-  fill(el("left-variant"), VARIANTS);
-  fill(el("right-variant"), VARIANTS);
 
   // The default is the comparison the report makes: the frontier arm's
   // specialist team against the same team on the laptop.
@@ -217,10 +232,12 @@ async function start() {
   };
   el("left-arm").value = labels.includes("sonnet-5-5") ? "sonnet-5-5" : labels[labels.length - 1];
   el("right-arm").value = labels[0];
-  el("left-variant").value = "V3";
-  el("right-variant").value = "V3";
   pick("left-arm", given.get("left"));
   pick("right-arm", given.get("right"));
+  // The variant options depend on the arms just chosen, so they are filled
+  // before the hash is read: a link naming V0 must find V0 on the menu.
+  syncVariants("left-arm", "left-variant", "V3");
+  syncVariants("right-arm", "right-variant", "V3");
   pick("left-variant", given.get("lv"));
   pick("right-variant", given.get("rv"));
 

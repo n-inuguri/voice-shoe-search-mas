@@ -125,7 +125,7 @@ comparison is replayable for nothing:
 
 ```bash
 uv run --extra api python -m eval.replay_server
-# then open http://127.0.0.1:8001
+# then open http://127.0.0.1:8010
 ```
 
 Two arms side by side, the same target, the same opening sentence, stepping turn by turn. Each
@@ -133,6 +133,11 @@ tile says whether it satisfies the hidden target's constraints, so the page scor
 checked by eye rather than taken on trust, and every score is recomputed from the run file by
 the same function the gate uses (D53, D65). Needs no GPU, no Ollama and no credit, only the
 run files and the catalogue.
+
+The last arm in the list is not a rung of the ladder. It carries **all six architectures**
+from the held-out batch, so the same viewer answers the other question this project gets
+asked: not what a bigger thinker buys, but what V0 to V4 each do with the same target and the
+same shopper.
 
 The clearest example is `7821565-301558` with V3 on both sides. The frontier thinker climbs
 0.2, 0.4, 0.4, 0.6, 0.8, 1.000 across six turns; the local one wanders 0.2, 0.0, 0.2, 0.2,

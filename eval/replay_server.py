@@ -108,7 +108,10 @@ def create_app(viewer: Viewer | None = None) -> Any:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8001)
+    # Clear of the live app's range. The app is commonly run on 8000 to 8002,
+    # one port per variant, and a replay that refused to start beside it would
+    # do so in the middle of a demo.
+    parser.add_argument("--port", type=int, default=8010)
     args = parser.parse_args(argv)
 
     import uvicorn

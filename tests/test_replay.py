@@ -9,6 +9,8 @@ here for the usual reason -- the suite must stay runnable on a clone with no
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 fastapi = pytest.importorskip("fastapi", reason="needs the 'api' extra")
@@ -197,3 +199,48 @@ def test_an_image_is_404_rather_than_a_crash_when_there_is_no_catalogue():
     """
     client = TestClient(create_app(viewer()))
     assert client.get("/api/image/good-1.jpg").status_code == 404
+
+
+def test_every_architecture_is_offered_from_one_batch_not_only_the_parity_three(tmp_path):
+    """V0 to V4 from the held-out files, restricted to the one shared seed.
+
+    The ladder arms carry three variants because that is what the hosted
+    money bought. The other question people ask of this project is what the
+    five architectures do differently, and the run files answer it already.
+    Written to a temporary root so the suite stays runnable on a clone with
+    no ``eval/runs``.
+    """
+    runs = tmp_path / "eval" / "runs"
+    runs.mkdir(parents=True)
+    for variant in ("V0", "V4"):
+        payload = {
+            "sessions": [
+                session(variant, "t1", [["good-1"]]),
+                session(variant, "t2", [["bad-1"]], seed=hr.HOSTED_SEED + 1),
+            ]
+        }
+        (runs / f"heldout-{variant}.json").write_text(json.dumps(payload))
+
+    loaded = replay.load_all_variants(tmp_path)
+    assert {s["architecture"] for s in loaded} == {"V0", "V4"}
+    # The off-seed session is dropped, so a six-variant arm is still paired on
+    # target the way the gate's own comparisons are.
+    assert {s["seed"] for s in loaded} == {hr.HOSTED_SEED}
+
+
+def test_a_missing_batch_leaves_the_arm_absent_rather_than_empty(tmp_path):
+    assert replay.load_all_variants(tmp_path) == []
+
+
+def test_each_arm_publishes_the_variants_it_actually_ran():
+    """The viewer fills its menus from this, so a fixed list would offer a
+    variant the selected arm never ran and the comparison would come back
+    empty with nothing on screen to say why."""
+    every = arm("every", [
+        session("V0", "t1", [["bad-1"]]),
+        session("V3", "t1", [["good-1"]]),
+        session("V4", "t1", [["good-2"]]),
+    ], hosted=False)
+    client = TestClient(create_app(Viewer(arms={"every": every}, attributes=ATTRIBUTES)))
+    published = client.get("/api/arms").json()["arms"]
+    assert published[0]["variants"] == ["V0", "V3", "V4"]
