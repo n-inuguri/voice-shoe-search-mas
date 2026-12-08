@@ -49,6 +49,21 @@ which is the one pair with a difference worth trading on: V1 beats V0 by +0.267 
 19 paired wins to 3, p=0.0009, and costs about eighty-five times the latency, 3,022 ms
 against 35.5 ms to first result.
 
+That was the development split. The gate was later re-run exactly as written on a **held-out
+split of 40 targets that had never been used while building anything**, three seeds each, 120
+paired sessions per variant. It fails again:
+
+| held-out, against V1 on the same four tools | satisfied@1 | satisfied@5 | constraint precision@5 |
+|---|---|---|---|
+| V2 talker-reasoner | +0.033, p=0.2891 | +0.017, p=0.5000 | +0.013, p=0.1796 |
+| V3 specialist team | -0.033, p=0.5966 | -0.017, p=0.7744 | -0.042, p=0.1753 |
+
+Nothing separates in either direction on either split. That re-run also retires a caveat I had
+been carrying everywhere: on the development split the easy and medium bands sat pinned at
+1.000, so the most I could honestly say about a missing win was *not measurable here*. Held
+out, nothing is pinned, satisfied@5 spans 0.592 to 0.817 across the architectures, and the
+gate still fails. Same answer from an instrument with room to give a different one.
+
 Three things make that verdict stronger than "no significant difference", and the second two
 are the reason this post is not three paragraphs long.
 
@@ -124,8 +139,16 @@ Same tools, same model weights, same prompt-level access to everything. The only
 that V3's retrieval agent has one job and V1's agent has several. **Narrowing an agent's job
 changes what it reaches for**, and it changes it by nearly two orders of magnitude.
 
-That bought V3 the best satisfied@5 of the three (0.933) and the best hard-band score, while
-costing it the worst k=1 result, at 2.6 times the model calls and 3.1 times the tokens.
+On the development split that bought V3 the best satisfied@5 of the three (0.933) and the
+best hard-band score, while costing it the worst k=1 result, at 2.6 times the model calls and
+3.1 times the tokens.
+
+**The accuracy half of that did not survive the held-out run. The behavioural half did.** Over
+120 held-out sessions V3 is last of the three on every metric, 0.783 satisfied@5 against the
+single agent's 0.800 and the talker-reasoner's 0.817, for 38.9 model calls and 10.2 seconds a
+turn. Only the hard band holds, where it ties V2 at 0.462 against V1's 0.436. So the
+composition habit is real, and on a split that was never used to build anything it does not
+pay for itself.
 
 I think this is the most transferable finding in the project, and no accuracy number shows
 it. If you are evaluating architectures only on outcome metrics, this difference is invisible
@@ -365,8 +388,8 @@ search with and gets the turn. If it does not, V0 would repeat itself, so the si
 gets it. **The router predicts the baseline's known failure instead of guessing at
 difficulty.**
 
-Over 60 sessions and 438 turns it splits the traffic 47.3% to V0 and 52.7% to V1, and it ties
-the single agent at every k:
+Over 60 development sessions and 438 turns it splits the traffic 47.3% to V0 and 52.7% to V1,
+and it ties the single agent at every k:
 
 | | V0 | **V4** | V1 |
 |---|---|---|---|
@@ -384,6 +407,12 @@ the metric with headroom **-0.007 [-0.073, +0.060], not separated**. Against the
 So it holds the single agent's accuracy for **45% fewer model calls, 42% fewer tokens and 47%
 less mean latency per turn**. The classifier costs **0.92 milliseconds in total across all 438
 turns**.
+
+The held-out split says the same thing with lower numbers all round, which is what a split
+nobody tuned against is for. V4 ties the single agent on satisfied@1 (0.592 against 0.592,
+14-14 paired), on satisfied@5 (0.767 against 0.783) and on constraint precision@5 (0.492
+against 0.488, 28-28), and beats the pipeline by +0.258 at k=1, **31 paired wins to none**,
+at 1,801 ms a turn against 2,788 ms.
 
 Two things keep me honest about it.
 

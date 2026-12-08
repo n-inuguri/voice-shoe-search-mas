@@ -452,8 +452,9 @@ the number I took first, before writing a line of multi-agent code.
 
 On my task, voice-driven search over 50,066 shoes, a simulated shopper from a different
 model family pursuing a target it is never shown, 120 sessions over 20 development targets at
-three seeds each, with 40 more held out and untouched, the single agent finds an acceptable shoe in the top five in **96.7%** of sessions
-against the conventional pipeline's **83.3%**, winning 8 paired comparisons and losing none.
+three seeds each, with 40 more held out and untouched, the single agent finds an acceptable
+shoe in the top five in **96.7%** of sessions against the conventional pipeline's **83.3%**,
+winning 8 paired comparisons and losing none.
 It costs **3,022 ms against 35.5 ms** to first result, about 85x.
 
 Those pipeline numbers are the second set I measured. The first said 80.0%, and 10 paired
@@ -470,26 +471,6 @@ is exactly why it is worth writing down now rather than after.
 I will find out, because the point is to test it rather than cite it. The variants are next,
 and I will report what happens, including if it is nothing.
 
-It was nothing. Between drafting this and publishing it, I built the multi-agent variants
-and ran the comparison against a pass bar I had fixed in writing beforehand: some variant
-must beat the single agent, paired, at p < 0.05. **Nothing did**, in either direction. The
-router I had planned over the multi-agent variants was dropped, and became a router over the
-pipeline and the single agent, which at least has a measured difference to route on. The
-per-variant numbers, the caveats they need, and the one difference between the architectures
-that the accuracy scores could not show are the next post's subject rather than this one's.
-
-A correction belongs here, though, because it is the fault from the previous section landing
-on this post's own evidence. My first version of this paragraph reported that the
-talker-reasoner tied the single agent on 60 of 60 sessions, and treated that perfect tie as a
-sign the rig was sound. It was an artefact. Both variants were choosing between two tools,
-and two tools is barely a choice; given four tools each, they disagree on three sessions. The
-underlying point survives, since the talker never touches retrieval and so cannot change what
-gets found. But the *evidence* I offered for it was worthless, and it was worthless in the
-most flattering possible way.
-
-For here the point is only that Google's threshold made a falsifiable prediction about my
-task, I wrote it down before building, and it held.
-
 ---
 
 One last thing I did not expect to learn. The most valuable half-hour here was not any of the
@@ -498,6 +479,23 @@ that eight of them were wrong, then turning the same scepticism on my own harnes
 finding eleven more. If you are about to make an architecture decision on the strength of a
 statistic, go and read the paper. Then go and read your own evaluation code, and the raw
 output it is summarising.
+
+---
+
+**Postscript, added after publication.** The variants are built and the comparison has been
+run against the pass bar fixed in section 8. The prediction held. The per-variant numbers,
+the caveats they need, and the one difference between the architectures that no accuracy
+score could show are the
+[next post](what-happened-when-i-measured-multi-agent.md)'s subject rather than this one's.
+
+One correction belongs here rather than there, because it is section 6's lesson landing on
+this post's own evidence. An earlier version of section 8 reported that the talker-reasoner
+tied the single agent on 60 of 60 sessions, and treated that perfect tie as a sign the rig
+was sound. It was an artefact. Both variants were choosing between two tools, and two tools
+is barely a choice; given four tools each, they disagree on three sessions. The underlying
+point survives, since the talker never touches retrieval and so cannot change what gets
+found. But the *evidence* I offered for it was worthless, and it was worthless in the most
+flattering possible way.
 
 ---
 
