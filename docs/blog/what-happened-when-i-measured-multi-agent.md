@@ -435,4 +435,8 @@ out of the measurement work rather than out of the architecture work.
 What I would generalise is everything in sections 2, 4 and 6, which is not about multi-agent
 systems at all. It is about how hard it is to measure anything honestly, how much of the work
 is checking the instrument rather than reading it, and how often the instrument is the thing
-that turns out to be broken. Eleven times, in my case, against one genuine bug in the product.
+that turns out to be broken. **Twenty-two times, in my case, against one genuine bug in the
+product.** The previous post said eleven, which was the count when it went up; the three
+broken failure detectors in section 5 are three of the eleven that have arrived since. The
+tally is kept because it keeps surprising me, and the arithmetic in it was itself wrong once,
+which is about as on-the-nose as this project gets.
