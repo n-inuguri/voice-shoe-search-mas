@@ -107,9 +107,14 @@ That takes about half a minute, and Kokoro is most of it. `--no-warm` reproduces
 | `v3` | five-role specialist team |
 | `v4` | router over V0 and V1, the one variant that beat its comparator on cost |
 
-Run two on different ports to put them side by side. V4 is the interesting one to watch: a
-turn naming attributes comes back in milliseconds, a turn naming none takes seconds, and
-`--trace` prints the routing decision.
+Run them on different ports to put them side by side. The convention here is `--port 800N` for
+`vN`, so V0 is 8000 and V4 is 8004, which leaves the replay viewer's 8010 clear. Running all
+five at once costs about 1.9 GB resident in total rather than five times one, because the
+checkpoints are memory-mapped and the pages are shared. What you cannot do is speak to two at
+the same moment, since Ollama answers one request at a time.
+
+V4 is the interesting one to watch: a turn naming attributes comes back in milliseconds, a
+turn naming none takes seconds, and `--trace` prints the routing decision.
 
 The browser records with an `AudioWorklet` and posts a WAV, so no audio codec is needed on
 either side (D27). A turn comes back as server-sent events carrying the same `Event` objects
