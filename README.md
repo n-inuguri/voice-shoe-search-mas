@@ -20,8 +20,8 @@ the final draft of the report.
   talker and simulated shopper fixed, and the gate **reverses**: the specialist team beats the
   single agent by **+0.125 constraint precision@5** (22-6 paired, p = 0.0037), where the same
   comparison on the same sessions locally gives -0.035. A ladder of hosted models then orders
-  the boundary for about $0.20: **-0.035 at 8B, +0.005 at 14B, +0.055 at 32B, +0.125 at the
-  frontier arm**, monotone, with only the top arm separating.
+  the boundary: **-0.035 at 8B, +0.005 at 14B, +0.055 at 32B, +0.125 at the frontier arm**,
+  monotone, with only the top arm separating.
 - **The one architecture that earned its place is a router, and it came out of failure
   analysis rather than architecture.** V4 matches the single agent's accuracy at 65% of its
   latency and 55% of its model calls, because its classifier predicts the cheap pipeline's
@@ -35,8 +35,7 @@ the final draft of the report.
   apparatus against **one** genuine product bug, each recorded with the wrong conclusion it
   would have produced. Several were caught only because a number looked surprising.
 
-Cloud spend to date: **$9.05 against a self-imposed $100 cap**, all of it on hosted reference
-runs. Everything else runs locally on one laptop.
+Everything except the hosted reference arms runs locally on one laptop.
 
 Full numbers with configurations are in [`docs/lab-notebook.md`](docs/lab-notebook.md). The
 technical report is written up outside this repository and is not committed here; its figures
@@ -125,7 +124,8 @@ from. End to end it takes about 3.4 to 5.0 s per turn against an 8 s budget.
 ### Watching the hosted arms, without a hosted model
 
 The model ladder (local `qwen3:8b` to `qwen3-14b` to `qwen3-32b` to `sonnet-5-5`) cannot be
-re-run: it was paid for once and the account's balance is spent. It does not need to be. Every
+re-run: it ran once against a hosted account that is no longer funded. It does not need to be.
+Every
 turn those arms produced, including the pages they showed, is in the run files, so the
 comparison is replayable for nothing:
 
