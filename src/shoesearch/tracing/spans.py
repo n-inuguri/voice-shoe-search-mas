@@ -21,8 +21,9 @@ LangGraph spike needs on its first day. H3 (time to first response) and H6
 generators: a generator resumed from somewhere else sees the consumer's
 context, and ``Architecture.respond()`` is an async generator. Latency
 attribution is a headline result, so it does not rest on that. The tracer
-keeps its own stack instead, which is safe because a session is driven by one
-task at a time and Ollama answers one request at a time anyway (D19).
+keeps its own stack instead. That is safe for a linear turn, because a session
+is driven by one task at a time; it is not safe under fan-out, which is why
+``Tracer.branch()`` hands each branch its own stack (D19, D20).
 
 Attribute names follow OpenTelemetry's GenAI semantic conventions so the
 export in ``otel.py`` is a rename-free mapping.
@@ -294,9 +295,10 @@ class Tracer:
             "tool_work_s": tool_work,
             # How much concurrency was actually achieved: 1.0 is fully
             # serialised, 2.0 is two branches overlapping completely. Ollama
-            # answers one request at a time, so this reads ~1.0 locally
-            # however concurrent the code is -- which is the number to put
-            # beside any multi-agent latency claim from this machine.
+            # does overlap requests to different models, so this reads above
+            # 1.0 locally (1.63x to 1.75x on V2) -- which is the number to put
+            # beside any multi-agent latency claim from this machine, in place
+            # of an assumption about what the server does.
             "model_concurrency": (model_work / model_time) if model_time else 0.0,
             # What the orchestration itself cost: turn time with neither a
             # model nor a tool call in flight.

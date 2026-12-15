@@ -831,8 +831,8 @@ def main(argv: list[str] | None = None) -> int:
 
         # model time is *elapsed* and model work is *summed*; they differ only
         # when branches overlap, and their ratio is how much concurrency was
-        # really achieved. Ollama serves one request at a time, so a ratio of
-        # ~1.0 here means the fan-out is notional however concurrent the code.
+        # really achieved. Report it, do not assume it: a ratio near 1.0 means
+        # this fan-out did not overlap, not that the server cannot overlap.
         concurrency = median("model_concurrency")
         print(
             f"  {name}: wall {median('wall_time_s') * 1000:.1f} ms"
