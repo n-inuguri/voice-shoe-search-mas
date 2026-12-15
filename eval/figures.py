@@ -105,7 +105,7 @@ def h1() -> None:
     left.set_ylabel("recall@k", color=MUTED, fontsize=9)
     style(left, "Recall@k, 2,000 templated queries",
           "Marqo leads at every k, by +0.003 to +0.009, on a task where\n"
-          "~125 shoes satisfy any four-attribute description (M1)")
+          "~125 shoes satisfy any four-attribute description")
     left.legend(frameon=False, fontsize=9, labelcolor=INK)
 
     names = ["OpenCLIP", "Marqo-Fashion"]
@@ -156,7 +156,7 @@ def h2() -> None:
     ax.set_title(
         "H2: the composition strategy changes how well feedback is honoured\n"
         "S3 leads offline at ~350x less cost than S2. In sessions it is picked on "
-        "0 of 374 V3 turns (D48, D56).",
+        "0 of 374 V3 turns.",
         color=INK, fontsize=11, loc="left", pad=12)
     fig.tight_layout()
     save(fig, "h2-strategies.png")

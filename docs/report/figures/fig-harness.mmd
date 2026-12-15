@@ -2,7 +2,7 @@ flowchart TB
   TGT[("<b>Hidden target shoe</b><br/>40 held-out targets x 3 seeds (17, 18, 19)<br/>zero overlap with the 20 dev targets<br/>banded by scarcity of satisfying items")]
   TGT -->|"describes it, never names it"| SHOP
 
-  SHOP["<b>Simulated shopper</b> · the measuring instrument<br/>llama3.2-vision:11b, run as a text model<br/>a different family from the system (D8)<br/>temperature 0.7 -- the only thing a seed varies"]
+  SHOP["<b>Simulated shopper</b> · the measuring instrument<br/>llama3.2-vision:11b, run as a text model<br/>a different family from the system, by design<br/>temperature 0.7 -- the only thing a seed varies"]
 
   SHOP -->|"utterance"| ARCH
   ARCH["<b>One architecture</b> · V0 to V4 · temperature 0"]
