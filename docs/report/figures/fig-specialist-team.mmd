@@ -1,0 +1,25 @@
+flowchart TB
+  IN["Turn: transcript + session state"] --> ORCH
+  ORCH["<b>Orchestrator</b> (LangGraph)<br/>plans the turn, merges results,<br/>enforces the turn budget.<br/>No tools of its own."]
+
+  ORCH -->|"concurrently"| TALK["<b>Talker</b> · qwen3:1.7b<br/>speaks before any shoe is retrieved,<br/>so it states intent rather than findings.<br/>No tools."]
+  ORCH --> INT["<b>Intent</b> · heuristic<br/>measured as free and defaulted off (D38):<br/>identical at k=5 for 7.3 calls a session.<br/>The model path is reachable as V3-full."]
+  INT --> PREF["<b>Preference</b> · qwen3:8b<br/>likes, dislikes, standing constraints.<br/>No tools."]
+  PREF --> RETR["<b>Retrieval</b> · qwen3:8b<br/>picks one tool from the shared menu.<br/>Runs 2.65 times per turn."]
+  RETR -->|"candidates"| CRIT["<b>Critic</b> · qwen3:8b<br/>do these match what was asked?<br/>tool: get_item_details (read only)"]
+  CRIT -->|"reject · retry, at most 2"| RETR
+  CRIT -->|"approve"| OUT["Speak + ShowResults"]
+  TALK --> OUT
+
+  STATE[("Shared session state<br/>turns, slots, shown items,<br/>likes and dislikes")]
+  ORCH <-.-> STATE
+
+  NOTE["The critic's edge back to retrieval is the graph's only cycle,<br/>and it is bounded twice: by max_critic_retries and by the turn budget.<br/>The ablation says the critic is the <b>only</b> role that pays<br/>(0 wins to 6 at k=5 without it, p=0.031)."]
+  NOTE ~~~ IN
+
+  classDef heur fill:#f6f6f6,stroke:#999,stroke-dasharray:5 4,color:#666
+  classDef store fill:#fdf6e8,stroke:#c79a3a
+  classDef note fill:#fbfbf6,stroke:#bbb,color:#444
+  class INT heur
+  class STATE store
+  class NOTE note

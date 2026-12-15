@@ -1,0 +1,18 @@
+flowchart TB
+  U["Utterance + standing slots"] --> R1
+  R1{"Templated intent?<br/>GREET or ACCEPT"} -->|yes| A["<b>V0</b><br/>a template answers it instantly;<br/>V1 would charge a model call<br/>to say the same thing"]
+  R1 -->|no| R2{"Vocabulary<br/>parse empty?"}
+  R2 -->|yes| B["<b>V1</b><br/>nothing matched, so V0 has<br/>no new query to run"]
+  R2 -->|no| R3{"Parse only restates<br/>what is standing?"}
+  R3 -->|yes| C["<b>V1</b><br/>exactly the state in which V0<br/>shows the same ten shoes again"]
+  R3 -->|no| D["<b>V0</b><br/>the parse adds a constraint,<br/>so V0 will not repeat its last page"]
+
+  NOTE["Green is the free branch, red the one that costs a model call.<br/>The rule predicts V0's <b>measured</b> failure mode -- a byte-identical page<br/>on 55.5% of turns -- rather than guessing at the turn's difficulty.<br/>Both branches see every turn, so V0's slot state cannot go stale."]
+  NOTE ~~~ U
+
+  classDef cheap fill:#e8f3e8,stroke:#4e8a4e
+  classDef dear fill:#fbece8,stroke:#b5614a
+  classDef note fill:#fafaf4,stroke:#b8b8ae,color:#3a3a3a
+  class A,D cheap
+  class B,C dear
+  class NOTE note

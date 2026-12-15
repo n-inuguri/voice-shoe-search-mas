@@ -68,7 +68,7 @@ DEFAULT_TOOLS: tuple[str, ...] = SEARCH_ONLY
 
 
 def variant_name(prefix: str, names: Sequence[str]) -> str:
-    """``V1`` for the shipped menu, ``V1-full`` for all four, else explicit.
+    """``V1`` for the shipped menu, ``V1-full`` for all five, else explicit.
 
     The name is derived rather than passed so that a run file can never
     record a variant under a name whose tool set it did not have.

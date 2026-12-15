@@ -1,0 +1,46 @@
+flowchart TB
+  subgraph V0["V0 · conventional pipeline · no model call anywhere"]
+    direction LR
+    a0["Rule intent classifier<br/>+ slot fill against the catalogue<br/>vocabulary · negation-aware"] --> b0["Fixed dialogue policy"]
+    b0 --> c0["search_text"] --> d0["Templated reply"]
+  end
+
+  subgraph V1["V1 · single agent"]
+    direction LR
+    u1(["Turn"]) --> a1["One agent loop<br/>qwen3:8b"]
+    a1 <-->|"tool calls"| b1["2 tools shipped<br/>5 at parity (V1-full)"]
+    a1 --> d1["Speak + ShowResults<br/>together, at the end of the turn"]
+  end
+
+  subgraph V2["V2 · talker-reasoner · the split is in the voice, not the retrieval"]
+    direction LR
+    u2(["Turn"]) --> a2["Talker · qwen3:1.7b<br/>speaks from the utterance alone,<br/>given no results by design"]
+    u2 --> b2["Reasoner · qwen3:8b"]
+    a2 --> d2["Speak<br/>~335 ms before the results"]
+    b2 <-->|"tool calls"| c2["the same tool menu"]
+    b2 --> e2["ShowResults"]
+  end
+
+  subgraph V3["V3 · specialist team · four model-calling roles under an orchestrator"]
+    direction LR
+    u3(["Turn"]) --> o3["Orchestrator<br/>no tools of its own"]
+    o3 --> t3["Talker"] --> d3["Speak"]
+    o3 --> p3["Preference"] --> r3["Retrieval"]
+    r3 --> c3["Critic"]
+    c3 -->|"reject · retry, max 2"| r3
+    c3 -->|"approve"| e3["ShowResults"]
+  end
+
+  subgraph V4["V4 · router · a deterministic classifier, 0.92 ms across 438 turns, no model call"]
+    direction LR
+    u4(["Turn"]) --> x4{"decide()"}
+    x4 -->|"47.3% of turns"| y4["V0 branch"]
+    x4 -->|"52.7% of turns"| z4["V1 branch"]
+  end
+
+  V0 ~~~ V1 ~~~ V2 ~~~ V3 ~~~ V4
+
+  classDef nomodel fill:#e8f3e8,stroke:#4e8a4e
+  classDef entry fill:#eaf0f9,stroke:#4a6ea9
+  class a0,b0,c0,d0,x4,y4 nomodel
+  class u1,u2,u3,u4 entry

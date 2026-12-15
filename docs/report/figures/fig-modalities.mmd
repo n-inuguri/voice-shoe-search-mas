@@ -1,0 +1,20 @@
+flowchart TB
+  SPK(["Shopper speaks"]) -->|audio| STT["<b>Listen</b> · audio to text<br/>faster-whisper medium.en"]
+  STT -->|text| ARCH["<b>Architecture</b> V0 to V4<br/>coordination only · the reasoning layer is text<br/>qwen3:8b never receives an image"]
+  ARCH -->|"reply text"| TTS["<b>Speak</b> · text to audio<br/>Kokoro-82M"]
+  TTS -->|audio| EAR(["Shopper hears"])
+  ARCH -->|"query text"| RET["<b>Retrieve</b> · text to image<br/>Marqo-FashionCLIP"]
+  ARCH -->|"shown image + feedback text"| REF["<b>Refine</b> · image and text to image<br/>the same encoder, in its joint space<br/>S1 composition, S3 Rocchio"]
+  RET --> IDX
+  REF --> IDX
+  IDX[("FAISS index · 50,066 items<br/><b>image embeddings only</b><br/>catalogue text is never embedded")]
+  IDX -->|"item ids"| ARCH
+  ARCH -->|"item ids"| GRID["Results grid"]
+  ENR["<b>Enrich</b> · image to text<br/>minicpm-v · gated, passed, not built"] -.-> IDX
+
+  classDef notbuilt fill:#f4f4f4,stroke:#9aa0ab,stroke-dasharray:5 4,color:#60666f
+  classDef human fill:#eaf0f9,stroke:#4a6ea9
+  classDef store fill:#fdf4e3,stroke:#bf9333
+  class ENR notbuilt
+  class SPK,EAR human
+  class IDX store
