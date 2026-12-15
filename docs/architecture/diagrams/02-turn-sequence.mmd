@@ -3,28 +3,28 @@ sequenceDiagram
   actor S as Shopper
   participant UI as Web UI
   participant STT as faster-whisper
-  participant T as Talker (small model)
+  participant T as Talker (qwen3:1.7b)
   participant R as Reasoner (qwen3:8b)
   participant X as Retrieval tools
   participant TTS as Text to speech
 
   S->>UI: speaks (push-to-talk)
-  UI->>STT: audio
-  STT-->>T: transcript
-  Note over S,TTS: Target, to calibrate: first audio within about 2.5 s of end of speech
-  par Talker responds immediately
-    T->>TTS: short acknowledgement or clarifying question
+  UI->>STT: audio (WAV from an AudioWorklet, no codec either side, D27)
+  STT-->>UI: transcript
+  Note over T,R: Both branches start from the transcript at once. Ollama does serve two<br/>different models concurrently: 1.71x to 1.75x measured over two pilots (D35)
+  par Talker speaks first, from the utterance alone
+    UI->>T: transcript + session state
+    T->>TTS: restates the request, or asks one question
     TTS-->>UI: audio plays
-  and Reasoner works in the background
-    T->>R: transcript + session state
-    R->>X: search_composed(base item, feedback text)
+    Note over T: The talker is handed no results and is told it has none, so it<br/>cannot describe shoes that have not been retrieved yet
+  and Reasoner retrieves in the background
+    UI->>R: transcript + session state
+    R->>X: one tool call from the shared menu
     X-->>R: top-k candidates + scores
-    R->>R: critic: do results match the request?
     R-->>UI: ShowResults(ranked item ids)
   end
-  Note over S,TTS: Target, to calibrate: results grid within about 8 s
-  R-->>T: one-line result summary
-  T->>TTS: spoken summary + next question
-  TTS-->>UI: audio plays
+  Note over S,TTS: Measured: the talker speaks a median 335 ms before the grid fills, on 177 of<br/>177 turns, and V2 ties V1 on 60 of 60 paired sessions at k=1 and k=5 (D35)
+  Note over S,TTS: The turn ends here. Nothing speaks after retrieval, which is why a critic<br/>has no result claim to catch and H5 is unanswerable as written (D50)
   S->>UI: like / dislike / next spoken feedback
   Note over UI,T: The session API records likes and dislikes in session state,<br/>so the next turn starts from the updated preferences
+  Note over S,TTS: Reference points, calibrated in M2 and reported rather than enforced (D30):<br/>first audio ~2.5 s after the end of speech, results grid ~8 s

@@ -1,31 +1,31 @@
 flowchart TB
-  subgraph V0["V0 conventional pipeline (no agents)"]
+  subgraph V0["V0 conventional pipeline: rules only, no model call anywhere"]
     direction LR
-    A0["Intent classifier<br/>+ slot filling"] --> B0["Dialogue policy<br/>(rules)"] --> C0["Retrieval"] --> D0["Templated reply"]
+    A0["Vocabulary parse<br/>+ slot filling"] --> B0["Dialogue policy<br/>(rules)"] --> C0["search_text"] --> D0["Templated reply"]
   end
 
-  subgraph V1["V1 single agent"]
+  subgraph V1["V1 single agent (qwen3:8b)"]
     direction LR
-    A1["One agent<br/>(qwen3:8b)"] <-->|"tool calls"| B1["All retrieval tools"]
+    A1["One agent, one tool call a turn"] <-->|"tool calls"| B1["2 tools as shipped: search_text, search_similar.<br/>All 5 as V1-full, which is what tool parity compares"]
   end
 
-  subgraph V2["V2 talker-reasoner (two agents)"]
+  subgraph V2["V2 talker-reasoner: two models, started together, that exchange nothing"]
     direction LR
-    A2["Talker<br/>small model<br/>speaks fast, asks questions"] -->|"transcript + state"| B2["Reasoner<br/>qwen3:8b<br/>plans, searches, self-critiques"]
-    B2 -->|"result summary"| A2
-    B2 <-->|"tool calls"| C2["All retrieval tools"]
+    T2["Turn"] --> A2["Talker qwen3:1.7b<br/>speaks first, from the utterance alone"]
+    T2 --> B2["Reasoner qwen3:8b<br/>one tool call a turn"]
+    B2 <-->|"tool calls"| C2["same shared menu"]
   end
 
-  subgraph V3["V3 specialist team (six agents, see diagram 04)"]
+  subgraph V3["V3 specialist team: four roles by default, see diagram 04"]
     direction LR
-    A3["Orchestrator"] --> B3["Intent, Preference,<br/>Retrieval, Critic"]
-    A3 --> C3["Talker"]
+    T3["Turn"] --> A3["Talker (concurrent)"]
+    T3 --> B3["Preference, then Retrieval, then Critic,<br/>which may send retrieval back twice"]
   end
 
-  subgraph V4["V4 hybrid router"]
+  subgraph V4["V4 router (D43, D51): a vocabulary lookup, framework-free,<br/>no model call, 0.92 ms across all 438 turns"]
     direction LR
-    A4{"Turn router<br/>(classifier)"} -->|"simple turn"| B4["V0 path"]
-    A4 -->|"complex turn"| C4["V2 or V3 path"]
+    A4{"three ordered tests<br/>over the parse"} -->|"templated intent, or<br/>the parse adds a constraint"| B4["V0 path, 47.3% of turns"]
+    A4 -->|"nothing parsed, or the parse<br/>adds nothing standing"| C4["V1 path, 52.7% of turns"]
   end
 
   V0 ~~~ V1 ~~~ V2 ~~~ V3 ~~~ V4

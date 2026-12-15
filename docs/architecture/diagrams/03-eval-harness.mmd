@@ -1,17 +1,16 @@
-flowchart LR
-  CAT[("Catalogue +<br/>ground-truth attributes")] --> SAMP["Target sampler<br/>stratified by difficulty"]
-  SAMP --> SIM["Shopper simulator<br/>LLM from a different family<br/>sees target image + attributes"]
-
-  subgraph SUT["System under test"]
-    direction LR
-    STT2["faster-whisper<br/>(audio turns only)"] --> ARCH2["Architecture<br/>V0 to V4"]
-  end
-
-  SIM -->|"utterance: text, or<br/>TTS audio + noise"| SUT
-  SUT -->|"shown items<br/>+ spoken reply"| JUDGE{"Target in<br/>top-k shown?"}
-  JUDGE -->|"no: relative feedback"| SIM
-  JUDGE -->|"yes, or max turns"| MET["Session metrics<br/>success@k, turns, latency,<br/>cost, false claims, WER"]
-  SUT -.-> TR[("Trace store")]
-  MET --> RUNS[("Run store<br/>seed, config, git hash")]
+flowchart TB
+  CAT[("Catalogue + ground-truth attributes")] --> SAMP["Target sampler<br/>stratified by near-duplicate density<br/>20 dev, 40 held out, zero overlap"]
+  SAMP --> SIM["Shopper simulator<br/>llama3.2-vision:11b, a different family (D8)<br/>driven text-only: it is given the target's attributes<br/>and never the target image"]
+  SIM -->|"utterance (text)"| SUT["System under test<br/>architecture V0 to V4, thinker local qwen3:8b<br/>or hosted through the model router"]
+  SUT -->|"shown item ids only: the shopper<br/>never sees the spoken reply"| JUDGE{"Does any shown shoe satisfy<br/>every target constraint?"}
+  JUDGE -->|"either way, record it and take another turn:<br/>up to 8"| SIM
+  JUDGE -->|"8 turns, the shopper gives up,<br/>or the architecture says Done"| MET["Session metrics<br/>satisfied@k (k = 1, 5, 10), success@k,<br/>best-turn constraint precision@5 (D52), turns,<br/>time to first event and to results,<br/>model calls, tokens, cost in USD"]
+  SUT -.-> TR[("Trace store<br/>keyed per run: one file per variant<br/>per split, after D62")]
+  MET --> RUNS[("Run store<br/>seed, config, git hash,<br/>menu order, model and provider")]
   TR --> RUNS
-  RUNS --> AN["Analysis<br/>confidence intervals,<br/>failure taxonomy"]
+  RUNS --> AN["Analysis, all of it reading the run files at render<br/>time rather than quoting prose (D53):<br/>paired bootstrap CIs, exact sign tests,<br/>MAST failure labels, figures"]
+
+  WER["Word error rate is measured separately, on 43 recorded<br/>takes in experiments/. The session harness has no audio path."]
+
+  classDef aside fill:#f6f6f6,stroke:#9aa0a6,stroke-dasharray: 5 3,color:#5f6368
+  class WER aside

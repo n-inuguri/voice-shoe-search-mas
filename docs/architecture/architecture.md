@@ -1,6 +1,8 @@
 # Architecture: voice-driven interactive shoe search (multi-agent experiments)
 
-Status: draft v0.1, 2026-11-17. Owner: Nagendra. Review: optional at this stage.
+Status: draft v0.1, 2026-11-17, amended as decisions landed. Owner: Nagendra. Review: optional at this stage.
+
+This is the design document, kept in step with the build rather than frozen: where the built system diverged, the divergence is marked in place with the decision that caused it. **The five diagrams were redrawn against the code on 2026-12-15** and no longer show anything that was specified and never built. See "Regenerating the diagrams" at the end.
 
 ## 1. Purpose and scope
 
@@ -18,8 +20,8 @@ Non-goals for v1: production hardening, real customer data, carts or payments, s
 |---|---|---|---|
 | Catalogue ingest | Load images and metadata into SQLite | Python, SQLite | UT Zappos50K. Check the dataset license first. |
 | Image embeddings | One vector per shoe image | Marqo-FashionCLIP (Apache-2.0) and a plain OpenCLIP baseline, via open_clip | L2-normalised; cosine via inner product |
-| VLM enrichment | Structured attributes and a short caption for a subset (~5k shoes; a few hundred if time is short) | A small open VLM via Ollama. Qwen3-VL and Gemma 4 are candidates (verify sizes and licenses) | Benchmark speed on 50 images first. Cache by image hash. |
-| Caption embeddings | Text vectors for the captions | A small open text-embedding model (choose in M1) | A separate space from CLIP. Never compare raw scores across spaces. |
+| VLM enrichment | Structured attributes and a short caption for a subset (~5k shoes) | A small open VLM via Ollama | **Never built.** Gated on `minicpm-v` and passed every bar fixed in advance, then deferred by the owner on the ground that the measured bottleneck is tool selection (D55) |
+| Caption embeddings | Text vectors for the captions | A small open text-embedding model | **Never built**, because enrichment was deferred. A separate space from CLIP. Never compare raw scores across spaces. |
 | Indexes | Nearest-neighbour search | Exact inner product over L2-normalised vectors; numpy matmul by default, FAISS flat where it can be loaded (D16) | 50k x 512 floats is about 100 MB. Exact search costs 0.82 ms, so an approximate index buys nothing at this size |
 | Speech to text | Transcribe push-to-talk audio | faster-whisper (model size from a benchmark) | Local and open-source; compare small and medium models |
 | Text to speech | Assistant voice and simulated shopper audio | An open TTS model (Kokoro or Piper: verify license and status), or macOS `say` for the first cut | |
@@ -87,16 +89,18 @@ Wiring of all five variants:
 
 ![Multi-agent topology](diagrams/04-multi-agent-topology.svg)
 
-The orchestrator is the only agent that talks to the others (centralised orchestration, one level of delegation). Agents do not message each other, which limits the error amplification seen with independent agents in the scaling study cited in the related work.
+Agents do not message each other (centralised orchestration, one level of delegation), which limits the error amplification seen with independent agents in the scaling study cited in the related work. The orchestrator turned out to need no model of its own: it is the LangGraph graph, so the "plans the turn and merges results" job is wiring rather than an agent.
 
-| Agent | Responsibility | Model (to benchmark) | Tools | Writes to shared state |
+**Amended against the built system, 2026-12-15**, along with the diagram above. Two entries in the original design never existed, and both depended on VLM enrichment, which was gated, passed and then deferred (D55): the intent agent's `describe_image` tool and the retrieval agent's fusion of image and caption ranks. The intent agent itself is **off by default**, the ablation having measured it as free (D38), so **V3 ships with four roles** and the five-role team stays reachable as `V3-full`.
+
+| Agent | Responsibility | Model | Tools | Writes to shared state |
 |---|---|---|---|---|
-| Orchestrator | Plans the turn, delegates, merges results, enforces budgets | qwen3:8b | none | turn plan, final results |
-| Intent | Intent and slots from the utterance; classifier first, LLM fallback | small classifier, then qwen3:8b | describe_image | intent and slots |
+| Orchestrator | The graph: delegation order, budgets, best-so-far fallback | none, and no model call | none | n/a |
+| Intent | Intent and slots from the utterance | off by default (D38); a heuristic picks the shoe to refine. qwen3:8b in `V3-full` | none | intent and slots |
 | Preference | Tracks likes, dislikes and constraints; writes the preference summary | qwen3:8b | none (state only) | preference summary |
-| Retrieval | Chooses S1, S2 or S3, runs searches, fuses image and caption ranks | qwen3:8b | search_text, search_similar, search_composed, filter_attributes | candidate list |
+| Retrieval | Picks one tool from the shared menu and runs it | qwen3:8b | search_text, search_similar, search_composed, search_rewritten, search_relevance | candidate list, rejected shoes |
 | Critic | Checks candidates against the request; flags false attribute claims | qwen3:8b | get_item_details (read only) | none (returns approve or reject) |
-| Talker | Fast spoken reply and clarifying questions | small model (1 to 4B) | none | none |
+| Talker | Fast spoken reply and clarifying questions, concurrently with the chain | qwen3:1.7b | none | none |
 
 Guardrails: delegation depth 1, at most 2 critic retries per turn, a per-turn time budget with a best-so-far fallback, typed JSON messages between agents, and spend caps on hosted calls.
 
@@ -110,7 +114,7 @@ Composed retrieval strategies to compare:
 - **S2 LLM rewrite:** the LLM turns the base item's attributes plus the feedback into a full description, which is embedded and searched text to image.
 - **S3 Rocchio-style relevance feedback:** `q' = beta*q + gamma*mean(liked) - delta*mean(disliked)` in embedding space (classic IR relevance feedback).
 
-Fusing results from the image index and the caption index uses reciprocal rank fusion. It works on ranks, so it avoids calibrating scores across spaces. Text and image embeddings sit in offset regions of the shared space (the modality gap), which is why raw cross-modal scores are not comparable. See the related work.
+Fusing results from the image index and the caption index was specified as reciprocal rank fusion (D5), which works on ranks and so avoids calibrating scores across spaces. **It was never built**, and the diagrams no longer show it: its only purpose was fusing in the caption index, which VLM enrichment would have produced, and enrichment was deferred (D55). Text and image embeddings sit in offset regions of the shared space (the modality gap), which is why raw cross-modal scores are not comparable. See the related work.
 
 ## 6. Evaluation harness
 
@@ -119,10 +123,10 @@ Fusing results from the image index and the caption index uses reciprocal rank f
 Protocol:
 
 - **Targets:** about 60 shoes, stratified by difficulty (near-duplicate density measured from embedding neighbours). 20 are a dev set for tuning (alpha, thresholds). 40 are held out for reporting.
-- **Session:** up to 8 turns. Success means the target is among the top-k shown items (k=5 primary) at any turn.
+- **Session:** up to 8 turns. **Amended:** `success@k`, the target itself among the top k, **floors** at 0.000 to 0.033 and cannot separate anything, so the primary metric is `satisfied@k`, whether any shown shoe meets every constraint the target implies, with best-turn constraint precision@5 added later as the one metric that saturates at neither end (D52).
 - **Runs:** 3 seeds per (target, architecture). Report means with bootstrap confidence intervals.
-- **Shopper simulator:** an LLM from a different model family than the system's LLM. The first utterance is pre-generated and cached. Feedback each turn is conditioned on what was shown. A subset of turns goes through TTS and then STT to measure sensitivity to recognition errors.
-- **Metrics:** success@k; turns to success; time to first response and to results (p50 and p95); model calls and tokens per session; rate of false attribute claims (the assistant says something untrue of a shown shoe, judged against ground-truth attributes); word error rate on the audio subset.
+- **Shopper simulator:** an LLM from a different model family than the system's LLM (D8). The first utterance is pre-generated and cached. Feedback each turn is conditioned on what was shown. **Amended:** the simulator is `llama3.2-vision:11b` but is driven text-only, from the target's attributes and never its image, and the **TTS-then-STT subset was never built**: the session harness has no audio path, and recognition sensitivity is measured separately on 43 recorded takes in `experiments/`.
+- **Metrics:** satisfied@k and success@k; best-turn constraint precision@5; turns to success; time to first response and to results (p50 and p95); model calls, tokens and USD cost per session; rate of false attribute claims (the assistant says something untrue of a shown shoe, judged against ground-truth attributes). Word error rate is reported from the STT experiment rather than from sessions.
 - **Scale:** roughly 60 targets x 5 variants x 3 runs is about 900 sessions, which at several seconds per local model call is tens of hours. Start with a 20-target pilot. V0 is nearly free. Run the rest as overnight batches and cache everything cacheable. Revisit the sizes after measuring per-turn latency in M2.
 - **Smaller catalogue fallback:** if time is tight, narrow the catalogue to a few hundred shoes. Build it around clusters of near-duplicates (same category, brand and colour family) so retrieval stays hard; a small, easy catalogue makes every architecture look good and hides the differences. Keep the 20 dev and 40 held-out split, and make sure each target has look-alikes in the catalogue.
 - **Failure analysis:** label failed sessions with a taxonomy adapted from MAST (see related work).
@@ -150,7 +154,7 @@ Hardware: Apple Silicon M5 Pro, 24 GB unified memory. These resident-size estima
 | Small talker model | 1 to 3 GB | Candidate to benchmark |
 | faster-whisper | 1 to 2 GB | Depends on model size |
 | CLIP-style encoder | under 1 GB | |
-| Small VLM | 4 to 6 GB | Loaded only for enrichment and `describe_image`; unload otherwise |
+| Small VLM | 4 to 6 GB | Was to be loaded only for enrichment; neither enrichment nor a `describe_image` tool was built (D55) |
 
 Runtime working set is roughly 9 to 12 GB. Cap Ollama's loaded models.
 
@@ -191,5 +195,12 @@ Money: total cap of 100 USD for Azure and any hosted model runs. Local developme
 The Mermaid sources are in `diagrams/*.mmd` (01 system components, 02 turn sequence, 03 evaluation harness, 04 multi-agent topology, 05 variants wiring). They render on GitHub and in VS Code with a Mermaid preview extension. To rebuild the SVG and PNG exports:
 
 ```bash
-npx -p @mermaid-js/mermaid-cli mmdc -i diagrams/01-system-components.mmd -o diagrams/01-system-components.svg -b white
+npx -p @mermaid-js/mermaid-cli mmdc -i diagrams/01-system-components.mmd \
+  -o diagrams/01-system-components.svg -b white -c diagrams/.mermaid-config.json
+npx -p @mermaid-js/mermaid-cli mmdc -i diagrams/01-system-components.mmd \
+  -o diagrams/01-system-components.png -b white -s 3 -c diagrams/.mermaid-config.json
 ```
+
+`diagrams/.mermaid-config.json` is the same theme the technical report's `fig-*` diagrams use, so the two sets look like one system.
+
+**All five were redrawn on 2026-12-15 against the code**, having been drawn on 2026-11-17 against the design. Anything specified and not built is now shown dashed and labelled as such rather than shown as though it exists. The report carries its own as-built companions, which are generated from the same facts but scoped to a reader of the results: `fig-architectures` beside 05, `fig-specialist-team` beside 04, `fig-harness` beside 03 and `fig-modalities` beside 01 and 02. **Changing any claim here means changing both.**

@@ -1,28 +1,33 @@
 flowchart TB
-  IN["Shopper turn<br/>transcript + session state"] --> ORCH
+  IN["Shopper turn<br/>transcript + session state"]
 
-  subgraph TEAM["V3 specialist team: centralised orchestration, one level of delegation"]
+  subgraph TEAM["V3 specialist team, as built: LangGraph, one level of delegation.<br/>The graph is the orchestrator and makes no model call of its own."]
     direction TB
-    ORCH["ORCHESTRATOR<br/>plans the turn, delegates, merges results,<br/>enforces budgets. No tools of its own."]
-    INTENT["INTENT agent<br/>intent + slots from the utterance<br/>classifier first, LLM fallback<br/>tool: describe_image"]
-    PREF["PREFERENCE agent<br/>tracks likes, dislikes, constraints<br/>writes the preference summary<br/>tools: none (state only)"]
-    RETR["RETRIEVAL agent<br/>picks S1, S2 or S3, runs the searches,<br/>fuses image and caption ranks<br/>tools: search_*, filter_attributes"]
-    CRIT["CRITIC agent<br/>do the results match the request?<br/>flags false attribute claims<br/>tool: get_item_details (read only)"]
-    TALK["TALKER agent (small model)<br/>fast spoken reply, clarifying questions<br/>tools: none"]
+    TALK["TALKER (qwen3:1.7b)<br/>speaks from the utterance alone, concurrently with the chain<br/>no tools, no results, and told it has none"]
+    INTENT["INTENT agent<br/>off by default (D38): the ablation measured it as free,<br/>so a heuristic picks the shoe to refine instead.<br/>The five-role team stays reachable as V3-full"]
+    PREF["PREFERENCE agent (qwen3:8b)<br/>tracks likes, dislikes and constraints,<br/>writes the preference summary<br/>tools: none (state only)"]
+    RETR["RETRIEVAL agent (qwen3:8b)<br/>picks one tool from the shared menu and runs it:<br/>search_text, search_similar, search_composed,<br/>search_rewritten, search_relevance"]
+    CRIT["CRITIC agent (qwen3:8b)<br/>do these results match the request?<br/>tool: get_item_details (read only)<br/>the only role the ablation showed pays"]
   end
 
-  ORCH -->|"1 parse"| INTENT
-  ORCH -->|"2 update"| PREF
-  ORCH -->|"4 speak"| TALK
-  ORCH -->|"3 search"| RETR
-  RETR <-->|"candidates out,<br/>reject back<br/>(max 2 retries)"| CRIT
-  CRIT -->|"approve"| ORCH
-  ORCH --> OUT["Events out<br/>Speak(text), ShowResults(item ids)"]
+  IN --> TALK
+  IN --> INTENT
+  INTENT --> PREF
+  PREF --> RETR
+  RETR --> CRIT
+  CRIT -->|"reject: retry, at most twice.<br/>A rejected shoe is never built on again"| RETR
+  CRIT -->|"approve, or the budget is spent:<br/>best so far"| OUT
+  TALK --> OUT["Events out<br/>Speak(text) from the talker,<br/>ShowResults(item ids) from the chain"]
 
-  STATE[("Shared session state (blackboard)<br/>turns, intent + slots, shown items,<br/>likes / dislikes, preferences<br/>writers: Intent, Preference, Orchestrator<br/>all others read only")]
-  GUARD["Guardrails<br/>delegation depth 1, no agent-to-agent chatter<br/>max 2 critic retries<br/>per-turn time budget, best-so-far fallback<br/>typed JSON messages<br/>spend caps on hosted calls"]
+  STATE[("Shared session state (blackboard)<br/>turns, shown items, likes / dislikes,<br/>preference summary, rejected shoes")]
+  GUARD["Guardrails<br/>delegation depth 1, no agent-to-agent chatter<br/>at most 2 critic retries, per-turn time budget<br/>with a best-so-far fallback, typed JSON messages<br/>spend caps on hosted calls"]
   TRACE[("Trace store<br/>every agent message and tool call<br/>is one span")]
 
   TEAM <-.-> STATE
-  GUARD -.-> ORCH
+  GUARD -.-> TEAM
   TEAM -.-> TRACE
+
+  FOUND["Measured, and the reason this diagram no longer claims rank fusion:<br/>the retrieval agent picked search_relevance on 0 of 431 turns, because<br/>its prompt names two competing tools (D48, D56). Reciprocal-rank fusion<br/>is specified in D5 and was never built: its only job was to fuse in the<br/>caption index that the deferred VLM enrichment would have produced (D55)."]
+
+  classDef off fill:#f6f6f6,stroke:#9aa0a6,stroke-dasharray: 5 3,color:#5f6368
+  class INTENT,FOUND off

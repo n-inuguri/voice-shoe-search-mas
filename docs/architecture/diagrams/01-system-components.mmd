@@ -2,16 +2,16 @@ flowchart LR
   subgraph ONLINE["ONLINE: one shopper turn"]
     direction TB
     UI["Web UI<br/>push-to-talk, results grid,<br/>like / dislike"] --> API["FastAPI<br/>session API"]
-    API --> STT["Speech to text<br/>faster-whisper"]
+    API --> STT["Speech to text<br/>faster-whisper medium.en, mps, float16,<br/>beam 5, VAD on (D24). 427 ms p50"]
     STT --> ARCH{{"Architecture under test<br/>V0 to V4, pluggable<br/>(one shared interface)"}}
-    ARCH --> TTS["Text to speech"]
+    ARCH --> TTS["Text to speech<br/>Kokoro, realtime factor 0.09"]
     TTS --> API
   end
 
   STATE[("Session state<br/>turns, shown items,<br/>liked / disliked,<br/>preference summary")]
-  ROUTER["Model router<br/>ollama / hosted / Azure<br/>(config switch only)"]
-  TOOLS["Shared retrieval tools<br/>search_text, search_similar,<br/>search_composed, filter_attributes,<br/>get_item_details, describe_image"]
-  TRACE[("Trace store<br/>one span per agent, tool<br/>and model call:<br/>latency, tokens")]
+  ROUTER["Model router<br/>ollama (local) or OpenRouter (hosted, spend-capped)<br/>Azure is gate D12, still open: nothing deployed"]
+  TOOLS["Shared retrieval tools<br/>search_text, search_similar, search_composed,<br/>search_rewritten, search_relevance, get_item_details<br/>every architecture takes its menu from one module"]
+  TRACE[("Trace store<br/>one span per agent, tool<br/>and model call:<br/>latency, tokens, cost")]
 
   ARCH <--> STATE
   ARCH --> ROUTER
@@ -22,19 +22,22 @@ flowchart LR
 
   subgraph STORES["Catalogue stores"]
     direction TB
-    VIDX[("Image index<br/>FAISS")]
-    TIDX[("Caption index<br/>FAISS")]
+    VIDX[("Image index<br/>exact inner product over L2-normalised vectors<br/>FAISS flat, numpy fallback (D16)")]
     META[("Attribute store<br/>SQLite")]
+    TIDX[("Caption index<br/>specified in D5, never built")]
   end
 
   TOOLS --> STORES
 
   subgraph OFFLINE["OFFLINE: catalogue pipeline (run once, cached)"]
     direction TB
-    DS["UT Zappos50K<br/>images + metadata"] --> ING["Ingest"]
-    ING --> EMB["Image embeddings<br/>Marqo-FashionCLIP<br/>+ OpenCLIP baseline"]
-    ING --> VLM["VLM enrichment<br/>subset of ~5k shoes<br/>attributes + caption"]
-    VLM --> TEMB["Caption embeddings<br/>text model"]
+    DS["UT Zappos50K<br/>50,066 images + metadata"] --> ING["Ingest"]
+    ING --> EMB["Image embeddings<br/>Marqo-FashionCLIP (shipped)<br/>+ OpenCLIP baseline (H1)"]
+    ING -.-> VLM["VLM enrichment of a ~5k subset<br/>gated on minicpm-v and passed,<br/>then deferred by the owner (D55)"]
+    VLM -.-> TEMB["Caption embeddings<br/>never built"]
   end
 
   OFFLINE --> STORES
+
+  classDef notbuilt fill:#f6f6f6,stroke:#9aa0a6,stroke-dasharray: 5 3,color:#5f6368
+  class TIDX,VLM,TEMB notbuilt
