@@ -104,7 +104,7 @@ That takes about half a minute, and Kokoro is most of it. `--no-warm` reproduces
 | `v0` | conventional NLU pipeline, no LLM call at all |
 | `v1` | single agent with tools |
 | `v2` | talker-reasoner pair (the default: fastest to a visible grid) |
-| `v3` | five-role specialist team |
+| `v3` | four-role specialist team |
 | `v4` | router over V0 and V1, the one variant that beat its comparator on cost |
 
 Run them on different ports to put them side by side. The convention here is `--port 800N` for
