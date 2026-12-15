@@ -14,6 +14,15 @@ docs/progress.md
 docs/demo-script.md
 CLAUDE.local.md
 
+# Local export route for the technical report: markdown -> HTML -> .docx, so
+# the content can be imported into a Google Doc with the house font and
+# formatting. Copied in from another project, not part of this repo's build.
+docs/report/md_to_html.py
+docs/report/html_to_docx.py
+docs/report/regenerate.sh
+docs/report/technical-report.html
+docs/report/technical-report.docx
+
 # Data, models and artifacts (never commit)
 data/
 models/
