@@ -38,8 +38,9 @@ the final draft of the report.
 Cloud spend to date: **$9.05 against a self-imposed $100 cap**, all of it on hosted reference
 runs. Everything else runs locally on one laptop.
 
-Full numbers with configurations are in [`docs/lab-notebook.md`](docs/lab-notebook.md); the
-write-up is [`docs/report/technical-report.md`](docs/report/technical-report.md).
+Full numbers with configurations are in [`docs/lab-notebook.md`](docs/lab-notebook.md). The
+technical report is written up outside this repository and is not committed here; its figures
+and diagrams are, in `docs/report/figures/`.
 
 <details>
 <summary>What the earlier milestones found (M1 retrieval baseline)</summary>
@@ -199,9 +200,9 @@ that held.
 - `docs/decisions.md`: decision log, including what is still only proposed
 - `docs/plan.md`: milestones and deadlines
 - `docs/lab-notebook.md`: dated findings, which feed the blog posts and the technical report
-- `docs/report/technical-report.md`: the technical report, with figures regenerated from
-  the run files by `eval/figures.py`. Section 6 is the record of what the measurement got
-  wrong, which is the part most likely to be useful to someone else
+- `docs/report/figures/`: the technical report's charts and diagrams, regenerated from the
+  run files by `eval/figures.py` and from the Mermaid sources beside them. The report itself
+  is not committed
 - `docs/blog/`: two posts, the second on what happened when the multi-agent result was measured
 - `docs/licenses.md`: dataset and model licenses, including the hosted ones and the gaps in
   what their terms actually say

@@ -14,6 +14,11 @@ docs/progress.md
 docs/demo-script.md
 CLAUDE.local.md
 
+# The technical report itself. Kept out of the repository deliberately: it carries an
+# acknowledgement and a repository link, and hard constraint 6 keeps personal and
+# organisational details out of every tracked file, history included.
+docs/report/technical-report.md
+
 # Local export route for the technical report: markdown -> HTML -> .docx, so
 # the content can be imported into a Google Doc with the house font and
 # formatting. Copied in from another project, not part of this repo's build.
