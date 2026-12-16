@@ -104,11 +104,11 @@ Agents do not message each other (centralised orchestration, one level of delega
 
 Guardrails: delegation depth 1, at most 2 critic retries per turn, a per-turn time budget with a best-so-far fallback, typed JSON messages between agents, and spend caps on hosted calls.
 
-## 5. Shared latent space and retrieval strategies
+## 5. Shared latent space and refinement strategies
 
 CLIP-style models place images and text in one embedding space, which gives three retrieval modes from one image index: text to image, image to image, and composed (an image plus a spoken change). A second, separate space holds embeddings of VLM-generated captions.
 
-Composed retrieval strategies to compare:
+Refinement strategies to compare. Each builds a query for the one retrieval mechanism above rather than being a retrieval mechanism itself, and each needs a shoe already shown, so none of them can answer an opening turn:
 
 - **S1 embedding composition:** `q = normalize(e_img(base) + alpha * e_txt(feedback))`, with alpha tuned on the dev set.
 - **S2 LLM rewrite:** the LLM turns the base item's attributes plus the feedback into a full description, which is embedded and searched text to image.
