@@ -234,7 +234,9 @@ def test_the_menu_and_the_runner_cover_the_same_tools() -> None:
 
 
 @pytest.mark.asyncio
-async def test_s2_bills_its_model_call_to_the_architecture_that_chose_it() -> None:
+async def test_s2_bills_its_model_call_to_the_architecture_that_chose_it(
+    catalogue,  # noqa: ANN001, ARG001
+) -> None:
     """S2 costs a model call, and that call is part of the architecture's cost.
 
     A rewriter with a router of its own would make S2 look free in exactly the

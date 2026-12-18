@@ -230,7 +230,7 @@ def test_sessions_do_not_leak_into_each_other() -> None:
 # --- the bits that serve files ---------------------------------------------
 
 
-def test_a_missing_image_is_a_404_not_a_crash() -> None:
+def test_a_missing_image_is_a_404_not_a_crash(catalogue) -> None:  # noqa: ANN001, ARG001
     client = TestClient(create_app(make_live()))
     assert client.get("/api/image/not-a-real-item.jpg").status_code == 404
 
