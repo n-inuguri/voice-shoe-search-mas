@@ -209,7 +209,6 @@ that held.
   what their terms actually say
 - `eval/replay.py` and `eval/replay_server.py`: the replay viewer, which re-derives every
   page score from the run files rather than displaying a recorded one
-- `docs/claude-code-kickoff.md`: the prompt that started the first build session
 
 ## Planned layout
 

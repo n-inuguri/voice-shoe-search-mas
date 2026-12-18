@@ -16,8 +16,8 @@ Entry template:
 
 - Question: section 4.9 says the specialist team's gap to the single agent rises with the
   thinker, and that is four numbers in a table. Can it be *shown*? A live hosted demo is the
-  obvious answer and it is unavailable: the spendable balance is ~$0.001 and buying more needs
-  an approval the owner declined, so the arms cannot be re-run at any price.
+  obvious answer and it is unavailable: the spendable balance is ~$0.001 and was not topped
+  up, so the arms cannot be re-run at any price.
 - Setup (models, data, seed, commit): `eval/replay.py`, `eval/replay_server.py`,
   `web/replay.{html,js}`, 12 tests on synthetic run data. Reads the four finished arms off
   disk, restricted to seed 17 on every side because the hosted rungs ran one seed. Page scores
@@ -100,8 +100,8 @@ Entry template:
   Python, and it is the second time in three days that reading a vendor's own field without
   testing what it meant produced a confident wrong answer. Caught both times because the
   owner checked the number and pushed back rather than accepting it.
-- **Rung 3 is abandoned**, not pending: buying credit needed an approval the owner chose not
-  to pursue mid-milestone. It finished V1-full and never started V3, and the ladder's row is
+- **Rung 3 is abandoned**, not pending: the credit balance ran out and was not renewed
+  inside the milestone. It finished V1-full and never started V3, and the ladder's row is
   V3 minus V1-full, so it contributes **no row at all**, not even a weak one. $0.41 is sunk.
   `eval/hosted_report.py` now says this where the rung's row would have been, reading the
   session count and the spend off the partial file rather than quoting them (D53). D63 moves

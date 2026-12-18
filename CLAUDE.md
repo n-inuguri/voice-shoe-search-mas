@@ -382,8 +382,8 @@ Stretch:
       arm's V2 rows are near-vacuous at 36 of 40 identical pages; n=40 at one seed; and the
       `qwen3-235b` rung is **abandoned**, having finished V1-full and never started V3, so it
       contributes no row at all. That last one is administrative, not a result: the hosted
-      account's credit ran out and buying more needed an approval the owner declined mid-
-      milestone. **Total spend $9.05 of the 100 USD cap.** D63 Agreed; figure `h7-scaling.png`)
+      account's credit ran out and was not renewed inside the milestone. **Total spend $9.05
+      of the 100 USD cap.** D63 Agreed; figure `h7-scaling.png`)
 - [x] Settle D49 with a session run: does the better tool distribution actually score better?
       (done 2026-11-27: **no, and the menu does not change.** 240 sessions on dev, both arms
       differing only in the order of the tool menu. The control reproduces D48 exactly on an
