@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import statistics
 import sys
+from functools import lru_cache
 from math import comb
 from pathlib import Path
 
@@ -26,7 +27,16 @@ from shoesearch.config import load_config  # noqa: E402
 VARIANTS = ("V0", "V1", "V4", "V1-full", "V2-full", "V3")
 PARITY = ("V1-full", "V2-full", "V3")
 METRICS = (("1", "satisfied@1"), ("5", "satisfied@5"), ("prec", "constraint precision@5"))
-ATTRS = load_attributes(load_config())
+
+@lru_cache(maxsize=1)
+def attrs():
+    """The catalogue's attribute rows, loaded on first use.
+
+    Deliberately not a module-level constant. Importing this module must not
+    need ``data/``, which is gitignored, or a fresh clone cannot so much as
+    collect its tests.
+    """
+    return load_attributes(load_config())
 
 
 def interval(stat: dict) -> str:
@@ -45,7 +55,7 @@ def score(variant, field):
         if field == "prec":
             p = best_turn_precision(
                 [t.get("shown") or [] for t in s["turns"]],
-                s.get("target_constraints") or {}, ATTRS, 5)
+                s.get("target_constraints") or {}, attrs(), 5)
             if p is None:
                 continue
             out[key] = p
