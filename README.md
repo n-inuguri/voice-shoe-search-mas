@@ -1,11 +1,20 @@
-# voice-shoe-search-mas
+# Voice-driven multimodal shoe search
 
-A voice-driven, multimodal shoe-search assistant, built as an experiment platform for comparing a conventional NLU pipeline, a single agent and several multi-agent architectures. Local-first and open-source; Azure only for the final demo.
+**A controlled comparison of five agent architectures on one task, one catalogue and one
+harness.** A shopper describes a shoe out loud, the system retrieves from a 50,066-item
+catalogue, and the two of them refine the results turn by turn until the shopper is happy.
 
-**Status: M4 (results and write-up), in progress.** All five architectures are built, measured
-on a held-out split and written up. Voice works end to end, an LLM-simulated shopper runs
-conversations overnight, and the comparison is done. What is left is one hosting decision and
-the final draft of the report.
+The point is not the shoe search. The point is that multi-agent architectures are routinely
+recommended for tasks like this one, and the recommendation is usually made without a
+controlled comparison against a single agent doing the same work. This repository is that
+comparison: a conventional NLU pipeline, a single agent, a talker-reasoner pair, a four-role
+specialist team and a router, all built against one interface, given one retrieval mechanism
+and one tool menu, and measured through one harness. Everything runs locally and
+open-source, apart from a handful of hosted reference runs.
+
+**Status: complete.** All five architectures are built, measured on a held-out split and
+written up. The technical report is produced outside this repository and is not committed
+here; its figures and diagrams are, in `docs/report/figures/`.
 
 ## What this found
 
@@ -31,15 +40,12 @@ the final draft of the report.
   up the menu takes a retrieval strategy from 22% to 58% of refinement choices, and a tool
   named in the prompt beats a tool moved up the menu, beats a reordered menu, and beats a
   better model. Changing the distribution changed no score.
-- **The instrument was wrong far more often than the system.** 22 defects in the measurement
+- **The instrument was wrong far more often than the system.** 23 defects in the measurement
   apparatus against **one** genuine product bug, each recorded with the wrong conclusion it
   would have produced. Several were caught only because a number looked surprising.
 
-Everything except the hosted reference arms runs locally on one laptop.
-
-Full numbers with configurations are in [`docs/lab-notebook.md`](docs/lab-notebook.md). The
-technical report is written up outside this repository and is not committed here; its figures
-and diagrams are, in `docs/report/figures/`.
+Full numbers with the configuration that produced each one are in
+[`docs/lab-notebook.md`](docs/lab-notebook.md).
 
 <details>
 <summary>What the earlier milestones found (M1 retrieval baseline)</summary>
@@ -51,51 +57,136 @@ and diagrams are, in `docs/report/figures/`.
 
 </details>
 
-## Running it
+## Getting started on a fresh machine
 
-Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and an Apple Silicon Mac (or any machine with a PyTorch device; the measurements here are from an M5 Pro).
+Five steps. Step 3 works immediately after cloning; everything from step 4 on needs the
+dataset, which cannot be redistributed here.
+
+### 1. Prerequisites
+
+| | | |
+|---|---|---|
+| **Python 3.12+** | required | the version is pinned in `.python-version` |
+| **[uv](https://docs.astral.sh/uv/)** | required | `brew install uv`, or see the uv docs |
+| **[Ollama](https://ollama.com/)** | for anything that thinks | the local model server |
+| **A GPU-backed PyTorch device** | for embedding and speech | Apple Silicon (MPS) or CUDA. CPU works and is slow |
+
+Disk, measured rather than estimated, and only what each step actually needs:
+
+| | | |
+|---|---|---|
+| Dataset, catalogue and indexes | **~880 MB** | steps 4 and 5. The two zips are ~430 MB of that and can be deleted once extracted |
+| CLIP, Whisper and Kokoro checkpoints | **~3 GB** | steps 5 and 7, downloaded on first use |
+| Ollama models | **~14 GB** | step 7 only, and ~7.8 GB of it is the simulated shopper |
+
+Everything here was measured on an Apple Silicon M5 Pro with 24 GB of unified memory. The
+runtime working set is 9 to 12 GB, so cap Ollama's loaded models if memory is tight.
+
+### 2. Clone and install
 
 ```bash
-uv sync
-uv run pytest          # 557 tests in ~3 s, no model weights or dataset needed
+git clone https://github.com/n-inuguri/voice-shoe-search-mas.git
+cd voice-shoe-search-mas
+uv sync                       # core dependencies only
+```
+
+The optional extras are installed per command with `--extra`, so you only pay for what you
+run: `api` (FastAPI and uvicorn), `speech` (faster-whisper, Kokoro, sounddevice) and `dev`
+(pytest, ruff).
+
+### 3. Check the checkout before downloading anything
+
+```bash
+uv run pytest        # 570 pass, 2 skip: the 2 need the catalogue
 uv run ruff check .
 ```
 
-Everything below needs the dataset. It is **not** in this repo: [UT Zappos50K](https://vision.cs.utexas.edu/projects/finegrained/utzap50k/) is academic, non-commercial use only (see [`docs/licenses.md`](docs/licenses.md) and D14). Download `ut-zap50k-images-square.zip` and `ut-zap50k-data.zip` yourself into `data/`.
+This needs no dataset, no model weights and no network. If it passes, the checkout is sound
+and every failure after this point is an environment problem rather than a code one.
+
+### 4. Get the dataset
+
+[UT Zappos50K](https://vision.cs.utexas.edu/projects/finegrained/utzap50k/) is **academic,
+non-commercial use only**, so it is not redistributed here and `data/` is gitignored. See
+[`docs/licenses.md`](docs/licenses.md) and D14 for the terms this project agreed to.
+
+Download `ut-zap50k-images-square.zip` and `ut-zap50k-data.zip` from that page, then extract
+them into exactly this layout, which is what the ingester expects:
+
+```
+data/raw/utzap50k/
+├── ut-zap50k-images-square.zip
+├── ut-zap50k-data.zip
+└── extracted/
+    ├── ut-zap50k-images-square/     # the image tree
+    └── ut-zap50k-data/
+        └── meta-data.csv
+```
+
+The ingester checks both paths before it starts and names the missing one rather than failing
+part-way. Paths are configurable in [`config/default.toml`](config/default.toml) if you want
+the data somewhere else.
+
+### 5. Build the catalogue and the indexes
 
 ```bash
-# 1. Ingest to SQLite: 50,066 items, 249,799 facet values, about 3 s
+# Ingest to SQLite: 50,066 items, 249,799 facet values, about 3 s
 uv run python -m shoesearch.catalogue.ingest
 
-# 2. Embed and index. About 7 min per checkpoint on an M5 Pro; --bench 512
-#    measures encode speed first, --limit N does a subset
+# Embed and index both checkpoints. About 7 min each on an M5 Pro.
+# --bench 512 measures encode speed first; --limit N does a subset.
 uv run python -m shoesearch.retrieval.embed --bench 512
 uv run python -m shoesearch.retrieval.embed
+```
 
-# 3. See it work on real shoes: V0, V1 and S1 on a scripted conversation
+The full suite now passes 572 of 572, because the two catalogue-backed tests can run.
+
+### 6. See it work, without voice or a model
+
+```bash
+# V0, V1 and S1 on a scripted conversation against real shoes
 uv run python -m shoesearch.demo
 uv run python -m shoesearch.demo --variant s1 --model baseline
 
-# 4. See where the time goes: one span per agent, tool and model call
+# Where the time goes: one span per agent, tool and model call
 uv run python -m shoesearch.demo --variant v1 --trace
 uv run python -m shoesearch.demo --variant v1 --otel   # also to OpenTelemetry
 ```
 
-### Talking to it
+### 7. Talk to it
 
-A spoken turn needs the `speech` and `api` extras, and a local model:
+A spoken turn needs the `speech` and `api` extras and a local reasoning model:
 
 ```bash
-ollama serve &            # in another terminal
-ollama pull qwen3:8b      # about 5 GB (D26)
+ollama serve &                      # in another terminal
+ollama pull qwen3:8b                # ~5 GB, the reasoner (D26)
+ollama pull qwen3:1.7b              # ~1.4 GB, V2's talker (D33)
 
 uv run --extra api --extra speech python -m shoesearch.api
 # then open http://127.0.0.1:8000 and hold the button, or hold space
 ```
 
 Everything is warmed before the port opens: the CLIP text encoder, Whisper, Kokoro and the
-Ollama model. This matters because a load inside the first turn is indistinguishable from a slow system.
-That takes about half a minute, and Kokoro is most of it. `--no-warm` reproduces the cold start.
+Ollama model. That takes about half a minute, and Kokoro is most of it. This matters because
+a load inside the first turn is indistinguishable from a slow system; `--no-warm` reproduces
+the cold start so you can see the difference.
+
+The browser records with an `AudioWorklet` and posts a WAV, so no audio codec is needed on
+either side (D27). A turn comes back as server-sent events carrying the same `Event` objects
+the evaluation harness consumes, so what you see on screen is what the numbers are computed
+from. End to end it takes about 3.4 to 5.0 s per turn against an 8 s budget.
+
+Running the simulated shopper as well needs one more model, and it is deliberately a
+different family from the system's own (D8), so the evaluator and the evaluated do not share
+failure modes:
+
+```bash
+ollama pull llama3.2-vision:11b     # ~7.8 GB, the simulated shopper (D28)
+```
+
+It is run as a text model and its vision weights are never invoked.
+
+## Comparing the architectures
 
 `--variant` serves any of the five architectures, so they can be compared by talking to them:
 
@@ -117,18 +208,12 @@ slice of it and both answer slowly.
 V4 is the interesting one to watch: a turn naming attributes comes back in milliseconds, a
 turn naming none takes seconds, and `--trace` prints the routing decision.
 
-The browser records with an `AudioWorklet` and posts a WAV, so no audio codec is needed on
-either side (D27). A turn comes back as server-sent events carrying the same `Event` objects
-the evaluation harness consumes, so what you see on screen is what the numbers are computed
-from. End to end it takes about 3.4 to 5.0 s per turn against an 8 s budget.
-
 ### Watching the hosted arms, without a hosted model
 
 The model ladder (local `qwen3:8b` to `qwen3-14b` to `qwen3-32b` to `sonnet-5-5`) cannot be
-re-run: it ran once against a hosted account that is no longer funded. It does not need to be.
-Every
-turn those arms produced, including the pages they showed, is in the run files, so the
-comparison is replayable for nothing:
+re-run: it ran once against a hosted account that is no longer funded. It does not need to
+be. Every turn those arms produced, including the pages they showed, is in the run files, so
+the comparison is replayable for nothing:
 
 ```bash
 uv run --extra api python -m eval.replay_server
@@ -153,7 +238,8 @@ is 0.2 on both -- it is convergence.** `satisfied@5` says "yes" for both arms on
 while the pages are 1.000 and 0.400, which is why the report moved to constraint precision
 (D52). The selection lives in the URL, so a walk-through can be linked rather than clicked.
 
-### Reproducing the measurements
+## Reproducing the measurements
+
 
 ```bash
 # M1 go/no-go: recall@k and attribute precision, both checkpoints, both query
@@ -194,25 +280,27 @@ prose. That rule exists because three published figures were each correct where 
 measured and wrong where they were quoted; re-deriving at write-up time is the only defence
 that held.
 
+
 ## Where to look
 
-- `CLAUDE.md`: project brief and working rules for Claude Code sessions
-- `docs/architecture/architecture.md`: architecture, variants, evaluation design, hypotheses (diagrams in `docs/architecture/diagrams/`)
-- `docs/decisions.md`: decision log, including what is still only proposed
-- `docs/plan.md`: milestones and deadlines
-- `docs/lab-notebook.md`: dated findings, which feed the blog posts and the technical report
-- `docs/report/figures/`: the technical report's charts and diagrams, regenerated from the
-  run files by `eval/figures.py` and from the Mermaid sources beside them. The report itself
-  is not committed
-- `docs/blog/`: two posts, the second on what happened when the multi-agent result was measured
-- `docs/licenses.md`: dataset and model licenses, including the hosted ones and the gaps in
-  what their terms actually say
-- `eval/replay.py` and `eval/replay_server.py`: the replay viewer, which re-derives every
-  page score from the run files rather than displaying a recorded one
+- [`docs/architecture/architecture.md`](docs/architecture/architecture.md): architecture,
+  variants, evaluation design and hypotheses, with diagrams in `docs/architecture/diagrams/`
+- [`docs/decisions.md`](docs/decisions.md): the decision log, including what was proposed and
+  rejected, and why
+- [`docs/lab-notebook.md`](docs/lab-notebook.md): dated findings with the config that produced
+  each number, negative results included
+- [`docs/blog/`](docs/blog/): two posts, the second on what happened when the multi-agent
+  result was actually measured
+- [`docs/licenses.md`](docs/licenses.md): dataset and model licences, including the hosted
+  ones and the gaps in what their terms actually say
+- [`docs/plan.md`](docs/plan.md): milestones, and the cut order agreed in advance
+- `docs/report/figures/`: the technical report's charts and diagrams, regenerated from the run
+  files by `eval/figures.py` and from the Mermaid sources beside them
+- `eval/replay.py` and `eval/replay_server.py`: the replay viewer, which re-derives every page
+  score from the run files rather than displaying a recorded one
+- [`CLAUDE.md`](CLAUDE.md): the brief and working rules this was built under
 
-## Planned layout
-
-Directories appear as the milestones reach them.
+## Repository layout
 
 ```
 src/shoesearch/   catalogue/  retrieval/  speech/  agents/  llm/  api/  tracing/

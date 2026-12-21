@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Voice-driven multimodal shoe search: an experiment platform comparing conventional NLU, single-agent and multi-agent architectures"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
 
 dependencies = [
     "numpy>=2.1",

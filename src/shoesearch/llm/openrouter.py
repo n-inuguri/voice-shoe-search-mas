@@ -213,7 +213,7 @@ class OpenRouterBackend:
         if not self._api_key:
             raise OpenRouterError(
                 f"no API key: set {API_KEY_ENV} in the environment. "
-                "Do not put a key in a tracked file; this repository is public."
+                "Never put a key in a tracked file."
             )
 
     @property

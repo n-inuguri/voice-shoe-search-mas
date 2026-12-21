@@ -12,6 +12,32 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-21: the test suite could not run on a machine without the dataset
+
+- Question: the suite is 572 tests and passes in about 2 s here, which was taken as evidence
+  that it needs nothing on disk. Does it? The claim had only ever been checked on the machine
+  that has `data/`, which is the one machine that cannot test it.
+- Setup: cloned the repository into an empty directory with no `data/` and no model weights,
+  then ran `uv run pytest`. Nothing else changed.
+- Result: **collection failed outright.** `eval/hosted_report.py` and `eval/heldout_report.py`
+  both ran `ATTRS = load_attributes(load_config())` at module scope, which opens the SQLite
+  catalogue on import. `tests/test_replay.py` imports `hosted_report`, so pytest died with
+  `sqlite3.OperationalError: unable to open database file` before a single test executed.
+  With that fixed by loading the catalogue lazily behind a cached `attrs()`, two further
+  tests failed rather than skipped, because they genuinely exercise the real catalogue:
+  `test_a_missing_image_is_a_404_not_a_crash` and
+  `test_s2_bills_its_model_call_to_the_architecture_that_chose_it`. Both now take a
+  `catalogue` fixture (`tests/conftest.py`) that skips when the database is absent.
+  **570 pass and 2 skip without the dataset; 572 pass with it.** Both reports produce
+  byte-identical output on the real run files.
+- What it means: two defects, one incident, and **it is an apparatus fault of the most
+  familiar shape in this project: a property asserted about the instrument, never measured,
+  and false.** The suite's independence from the dataset was a claim in the README, not a
+  tested fact, and the only environment that could falsify it was the one nobody ran. Running
+  total: **twenty-three against one** genuine product bug.
+- Next step: none outstanding. The guard is a fixture rather than a convention, so the next
+  catalogue-backed test inherits it.
+
 ## 2026-12-04: the ladder becomes watchable, for nothing
 
 - Question: section 4.9 says the specialist team's gap to the single agent rises with the
@@ -1824,7 +1850,7 @@ and my pre-registered prediction about composition was wrong
   - **And one is a real problem: `qwen2.5:3b`, V2's talker, is under the Qwen Research
     License, not open source, research and evaluation only.** Qwen's own blog names 3B and
     72B as the two exceptions to Qwen2.5's Apache-2.0. Nothing is breached today, since this
-    is research, but hard constraint 1 says open-source by default and the repo is public.
+    is research, but hard constraint 1 says open-source by default.
     It costs nothing to fix: every Qwen3 size is Apache-2.0 and the reasoner is already
     `qwen3:8b`. D33.
 - What it means / next step: the memory problem is unsolved and gets worse at V3, which

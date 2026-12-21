@@ -9,7 +9,7 @@ flowchart LR
   end
 
   STATE[("Session state<br/>turns, shown items,<br/>liked / disliked,<br/>preference summary")]
-  ROUTER["Model router<br/>ollama (local) or OpenRouter (hosted, spend-capped)<br/>Azure is gate D12, still open: nothing deployed"]
+  ROUTER["Model router<br/>ollama (local) or OpenRouter (hosted, spend-capped)"]
   TOOLS["Shared retrieval tools<br/>search_text, search_similar, search_composed,<br/>search_rewritten, search_relevance, get_item_details<br/>every architecture takes its menu from one module"]
   TRACE[("Trace store<br/>one span per agent, tool<br/>and model call:<br/>latency, tokens, cost")]
 

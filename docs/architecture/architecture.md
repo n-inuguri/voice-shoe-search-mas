@@ -158,16 +158,9 @@ Hardware: Apple Silicon M5 Pro, 24 GB unified memory. These resident-size estima
 
 Runtime working set is roughly 9 to 12 GB. Cap Ollama's loaded models.
 
-Money: total cap of 100 USD for Azure and any hosted model runs. Local development and evals cost nothing beyond electricity. A hosted reference run on a subset costs about 5 USD on a mini-class model or about 30 USD on a frontier model. The Azure demo is budgeted at 30 to 40 USD, with a 20 USD buffer. These are estimates from third-party price summaries; confirm in the Azure pricing calculator.
+Money: total cap of 100 USD for hosted model runs. Local development and evals cost nothing beyond electricity. A hosted reference run on a subset costs about 5 USD on a mini-class model or about 30 USD on a frontier model.
 
-## 9. Deployment on Azure (phase 2, after the local version works)
-
-- Containerise the app. Run it on Azure Container Apps with minimum replicas set to 0 so compute scales to zero.
-- Models, two options to decide at the Dec 4 gate: (a) pay-per-token managed endpoints (check which open models are offered), or (b) a GPU VM started for hours, not days, and deallocated afterwards (disks keep billing while deallocated).
-- Guardrails: one resource group tagged with an expiry date; budget alerts at 50%, 80% and 100% (alerts only, they do not stop spend); low token quotas on model deployments; a Friday check of Cost Analysis; a calendar reminder to delete the resource group after the demo.
-- Avoid managed vector search. It bills around the clock even when idle, and 50k vectors fit in memory.
-
-## 10. Open questions for reviewers
+## 9. Open questions for reviewers
 
 1. Do the V3 roles each earn their place, or should some be dropped before building?
 2. Is the shopper simulator realistic enough? Should we add a few real human sessions?
@@ -175,9 +168,8 @@ Money: total cap of 100 USD for Azure and any hosted model runs. Local developme
 4. Is UT Zappos50K rich enough, or should a second catalogue be added?
 5. Is push-to-talk acceptable for the demo, or is streaming needed?
 6. Is the scope realistic for four weeks at two to three hours a day?
-7. Which Azure model option (a or b) fits the demo best?
 
-## 11. Related work
+## 10. Related work
 
 - [Fashion IQ: retrieving images by natural language feedback](https://arxiv.org/abs/1905.12794)
 - [Agents Thinking Fast and Slow: a Talker-Reasoner architecture](https://arxiv.org/abs/2410.08328)

@@ -13,11 +13,11 @@ Read these before doing anything: `docs/architecture/architecture.md`, `docs/dec
 ## Hard constraints
 
 1. **Local-first, open-source models by default.** Hosted or cloud models only for small, explicit reference runs.
-2. **Total cloud spend cap: 100 USD** (Azure and any hosted model runs combined). Never create, start or leave running any cloud resource without asking first. No always-on resources; prefer scale-to-zero. Everything in one resource group tagged with the project name and an expiry date.
+2. **Total hosted spend cap: 100 USD.** Never start a paid run without asking first, and never leave one running unattended.
 3. **Hardware: Apple Silicon M5 Pro, 24 GB.** Check a model's size before pulling it and ask before downloading anything over 1 GB. Ollama does serve overlapping requests to different models, so a fan-out really is concurrent, but the models share one GPU and so concurrency buys little wall clock: V2's talker takes 211 ms standalone and ~1,700 ms with the reasoner beside it. **Never assert serialisation; quote the `model_concurrency` the run itself measured.** *(Corrected 2026-12-15: this said "Ollama answers one request at a time, so agents do not run in parallel locally". Two 60-session pilots had already measured 1.63x to 1.75x and the harness was printing a caveat that contradicted its own run.)*
 4. **No client data.** Public datasets only. Verify the license of every dataset and model and record it in `docs/licenses.md`.
 5. **Never commit** `data/`, model weights, audio, `.env` or credentials.
-6. **This repository will be public.** Never put personal, financial, organisational or client details in any tracked file: docs, code comments, commit messages, notebooks. Such notes go in `private/`, which is gitignored.
+6. **Never put personal, financial, organisational or client details in any tracked file**: docs, code comments, commit messages, notebooks. Such notes go in `private/`, which is gitignored.
 
 ## Architecture in brief
 
@@ -216,13 +216,14 @@ Four things M3 established, in the order they matter:
    rungs died on a 521 or 522 whose body carried a 429 or a 504 the retry already knew, so
    it had waited out the real failure and raised on the wrapper -- counted together with the
    spans in the same incident, which were one write after the last session and so were lost
-   entirely by every rung that died), so the count at the time of writing is
-   **twenty-two against one**. An
+   entirely by every rung that died), and one more on 2026-12-21 (the eval reports opened the
+   catalogue at import time and two tests needed it outright, so the suite could not run on a
+   machine without the dataset, which is the one property of the instrument nobody could test
+   here), so the count at the time of writing is **twenty-three against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 
 Carried into M4 from M3:
-- **D12, the Azure hosting option**, deferred by the owner 2026-11-27 with the groundwork done.
 - **VLM enrichment**: gated and passed, then deferred by the owner. Nothing built (D55).
 - **H5's hypothesis stays unanswerable as written**, because V2 and V3 speak once per turn
   before retrieval, so they never describe results and a critic has no claim to catch (D50).
@@ -271,13 +272,12 @@ Must:
       distribution moved as predicted and no metric separated, so the menu is unchanged.
       Left as delivered with the outcome noted, rather than rewritten, because M3's own
       lesson was a checklist asserting a decision that had already been superseded)
-- [x] **Decision gate: D12, the Azure hosting option**: **deferred to M4** by the owner
-      2026-11-27, with the groundwork recorded so the M4 call is a decision and not an
-      investigation. Nothing created in Azure; spend stays 0 of the 100 USD cap. The fact
-      that decides most of it: `qwen3:8b` is **not** available as a serverless pay-per-token
-      model, so managed endpoints would demo a different system from the one measured. A T4
-      VM (~0.53 USD/hour) runs the real models for ~5 USD of demo use. Either way the Azure
-      demo cannot be a latency demo, since a T4 is not this machine's Metal
+- [x] **Decision gate: D12, the hosting option**: **deferred to M4** by the owner
+      2026-11-27, and **dropped there**. The fact that decided it: `qwen3:8b` is **not**
+      available as a serverless pay-per-token model, so a managed endpoint would demonstrate
+      a different system from the one measured, and a rented GPU is not this machine's Metal,
+      so it could never be a latency demonstration either. Nothing was created and spend on
+      it stayed at 0
 - [x] Lab-notebook entries as results land (done: entries dated 2026-11-27 cover the tool-choice
       probe, the MAST labelling, the retroactive ceiling lift, the doc verification and its three
       citation errors, V4's result, the D24 replication, and the VLM gate with its three scorer
@@ -318,10 +318,12 @@ seven sections plus a closing. Blog 1 shipped with M2.
 
 Out of scope for M3: a second agent framework, any always-on cloud resource.
 
-## Current milestone: M4, results and write-up, due Fri 2026-12-11
+## Current milestone: M4, results and write-up, complete 2026-12-21 (due Fri 2026-12-11)
 
-Per `docs/plan.md`. The variants are built and measured, so M4 is analysis, the hosting
-decision M3 deferred, and the technical report.
+Per `docs/plan.md`. The variants are built and measured, so M4 was analysis, the hosting
+decision M3 deferred, and the technical report. **All must-haves are closed**: the hosting
+gate was dropped rather than decided (D12), and the report is written up outside this
+repository.
 
 Must:
 - [x] Full evaluation runs as overnight batches, beyond the 20-target dev split
@@ -337,17 +339,17 @@ Must:
       revisit condition. Writing them surfaced two apparatus faults: V4's cost reading 0
       (D59) and V4 excluded from the false-claim detector by a name prefix, whose measured
       rate of 8.6% is the strongest caveat on the router (D60))
-- [ ] **Decision gate: D12, the Azure hosting option**, deferred from M3. The fact that
-      decides most of it is already established: `qwen3:8b` is **not** available as a
-      serverless pay-per-token model, so managed endpoints would demo a different system
-      from the one measured. A T4 VM (~0.53 USD/hour) runs the real models for ~5 USD of
-      demo use, and either way the Azure demo cannot be a latency demo, since a T4 is not
-      this machine's Metal. Spend stays 0 of the 100 USD cap until this is decided
+- [x] **Decision gate: D12, the hosting option**, deferred from M3 (**dropped 2026-12-21**:
+      `qwen3:8b` is not offered as a serverless pay-per-token model, so a managed endpoint
+      would demonstrate a different system from the one measured, and a rented GPU is not
+      this machine's Metal, so it could never be a latency demonstration either. The replay
+      viewer shows any recorded arm turn by turn, on any machine, for nothing (D65). Nothing
+      was created and spend on it stayed at 0)
 - [x] Technical report outline and first draft (done 2026-11-28:
       `docs/report/technical-report.md`, eight sections plus two appendices, every figure
       and table regenerated from the run files. Section 6 is on the apparatus, which is
       where the count was found not to reconcile and was corrected)
-- [ ] Lab-notebook entries as results land
+- [x] Lab-notebook entries as results land
 
 Stretch:
 - [x] Hosted reference run against a frontier model, inside a 30 USD sub-cap

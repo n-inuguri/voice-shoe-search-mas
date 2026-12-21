@@ -9,7 +9,7 @@ __pycache__/
 .env
 *.local
 private/
-# Working notes, deliberately untracked: the repo is public
+# Working notes, deliberately untracked
 docs/progress.md
 docs/demo-script.md
 CLAUDE.local.md

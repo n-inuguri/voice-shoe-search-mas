@@ -3,7 +3,7 @@
 `qwen2.5:3b` does the job but is under the **Qwen Research License** -- research
 and evaluation only, not open source (Qwen's own release blog names 3B and 72B
 as the two exceptions to Qwen2.5's Apache-2.0). That diverges from hard
-constraint 1 in a repository that will be public, so D33 proposes moving to a
+constraint 1, so D33 proposes moving to a
 Qwen3 size, all of which are Apache-2.0.
 
 The talker's job is narrow: restate what the shopper asked for, in one spoken
