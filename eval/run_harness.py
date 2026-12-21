@@ -237,7 +237,15 @@ def build_architecture(  # noqa: ANN201
         re-validation ran, kept reachable because any comparison against V3
         needs tool parity (D42). The plain names are the shipped two-tool
         agents (D43), which is also what every V1 and V2 number through M2
-        was measured on. ``None`` means "the agent's own default"."""
+        was measured on. ``None`` means "the agent's own default".
+
+        **The ``-full`` suffix means two different things**, and only one of
+        them is this one. ``V3-full`` is the five-role team (D38), not a tool
+        menu, and it never reaches this function: V3 is built below without
+        calling it, and its own default is already ``ALL_TOOLS``. So the
+        suffix test is correct today by a route it does not state. Anything
+        that starts routing V3 through here would hand ``V3-full`` the tool
+        menu it already has and silently change what the name means."""
         return ALL_TOOLS if variant.endswith("-full") else None
 
     if name == "V0":
