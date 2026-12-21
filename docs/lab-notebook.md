@@ -12,6 +12,41 @@ Entry template:
 - What it means / next step:
 ```
 
+## 2026-12-21: the sampling-mismatch detector passed an arm it should have flagged
+
+- Question: the report's Section 7.8 says the Sonnet arm misses the local measurement
+  configuration on **two axes**, temperature and reasoning. `eval/hosted_report.py` prints that
+  caveat from the recorded config at render time. Do the two agree?
+- Setup: re-ran `eval/hosted_report.py` against the four hosted run files on disk and read its
+  caveat beside the prose it is supposed to produce. No run was repeated and no run file
+  changed.
+- Result: **they did not agree. The script said one axis and named only temperature.**
+  `sampling_caveat()` tested `reasoning is None` for "will not disable" and
+  `reasoning == {"enabled": False}` for "asked for and fine". The Sonnet arm recorded
+  `reasoning={'effort': 'low'}`, which matches neither, so it fell through both clauses in
+  silence and the arm was reported as matching on an axis it missed. Fixed by making
+  *anything other than* `{"enabled": False}` a miss and printing the setting it ran at; the
+  script now prints `2 axes` and names `reasoning ... it ran at effort=low`. The 14b and 32b
+  rungs, which do record `{"enabled": False}`, still print the matching message, and the
+  ladder table is unchanged.
+- Also corrected in the same pass, all found by re-deriving the prose from the run files:
+  `reasoning_tokens` is 0 over **2,982** calls and not 2,822, and **only the 32b rung carries
+  the field at all** (the 14b endpoint returns it on 0 calls), so "the Qwen rungs match local"
+  had evidence for one rung; the repeated-page rate quoted in Section 5.5 was 55.5%, the dev
+  figure, where Section 7.6 it cites says 56.6%; the concurrency range in Appendix A.3 was
+  1.71x to 1.75x against 1.63x to 1.75x in two other sections; and Table 10 omitted two of the
+  nine run-file-detectable MAST modes, one of which (FM-2.3 task derailment, V3 **0.0** against
+  V1's 1.8) contradicted the sentence under it calling step repetition the only mode V3 leads.
+- What it means: **the detector only knew the failures it was written for, and a detector like
+  that reads like a pass.** The structural defence this project adopted after D53, computing a
+  caveat at render time instead of carrying it in prose, is exactly what was in place here, and
+  it produced a *wrong* caveat rather than a stale one, which is harder to catch because it
+  looks freshly computed. The prose was right and the instrument was wrong, which is the
+  reverse of this project's usual direction and worth recording for that reason alone. Running
+  total: **twenty-four against one** genuine product bug.
+- Next step: none outstanding. The new branch prints the setting an arm actually ran at, so a
+  future reasoning config nobody anticipated is reported rather than silently accepted.
+
 ## 2026-12-21: the test suite could not run on a machine without the dataset
 
 - Question: the suite is 572 tests and passes in about 2 s here, which was taken as evidence

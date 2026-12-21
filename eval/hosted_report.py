@@ -134,14 +134,25 @@ def sampling_note(arm: dict) -> str:
     if arm.get("temperature") is None:
         misses.append("temperature, which this endpoint rejects outright")
     reasoning = arm.get("reasoning")
-    if reasoning is None:
-        misses.append("reasoning, which this endpoint will not disable")
-    elif reasoning == {"enabled": False}:
+    if reasoning == {"enabled": False}:
         # Asked for. Whether it was *honoured* is a separate question, and the
         # answer is in the trace: `gen_ai.usage.reasoning_tokens`. A model that
         # does not list `reasoning` among its supported parameters has the flag
         # dropped silently, so asking is not the same as getting.
         pass
+    elif reasoning is None:
+        misses.append("reasoning, which this endpoint will not disable")
+    else:
+        # Anything else is reasoning left ON at some setting, which is a miss
+        # against a local arm that runs with it off. This branch did not exist
+        # and the arm that needed it fell through both clauses in silence, so a
+        # Sonnet arm recorded at `{'effort': 'low'}` was reported as matching on
+        # an axis it missed, and the report's prose said two axes while this
+        # function said one. A detector that only knows the failures it was
+        # written for reads like a pass.
+        setting = ", ".join(f"{k}={v}" for k, v in sorted(reasoning.items()))
+        misses.append(
+            f"reasoning, which this endpoint will not disable: it ran at {setting}")
     if not misses:
         return (
             "\n  Sampling matches the local measurement configuration: temperature 0\n"

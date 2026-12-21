@@ -219,7 +219,11 @@ Four things M3 established, in the order they matter:
    entirely by every rung that died), and one more on 2026-12-21 (the eval reports opened the
    catalogue at import time and two tests needed it outright, so the suite could not run on a
    machine without the dataset, which is the one property of the instrument nobody could test
-   here), so the count at the time of writing is **twenty-three against one**. An
+   here), and one more the same day (the hosted report's sampling-mismatch detector tested for
+   two reasoning configs and silently passed a third, so an arm that ran at `effort=low` was
+   reported as matching the local configuration on an axis it missed, and the technical
+   report's prose said two axes while the instrument that is supposed to compute that caveat
+   said one), so the count at the time of writing is **twenty-four against one**. An
    arithmetic error in the tally of errors, found while drafting the technical report, which
    is itself the pattern this line exists to record.)*
 
