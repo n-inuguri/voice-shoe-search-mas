@@ -47,7 +47,7 @@ web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
 experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
-docs/             architecture/, blog/, report/, decisions.md, plan.md, licenses.md,
+docs/             architecture/, report/, decisions.md, plan.md, licenses.md,
                   lab-notebook.md
 tests/
 ```
@@ -313,8 +313,9 @@ Stretch:
       separated** against 8-0 on satisfied@5. It changed no verdict: D43 still holds, now on
       a metric that could have shown otherwise. D52)
 
-**Blog 2** was an M3 deliverable and is written: `docs/blog/what-happened-when-i-measured-multi-agent.md`,
-seven sections plus a closing. Blog 1 shipped with M2.
+**Blog 2** was an M3 deliverable and is written: seven sections plus a closing. Blog 1 shipped
+with M2. Both drafts were kept here until 2026-12-21 and are now held outside the repository,
+alongside the technical report.
 
 Out of scope for M3: a second agent framework, any always-on cloud resource.
 

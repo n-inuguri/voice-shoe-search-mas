@@ -12,10 +12,12 @@ specialist team and a router, all built against one interface, given one retriev
 and one tool menu, and measured through one harness. Everything runs locally and
 open-source, apart from a handful of hosted reference runs.
 
-**Status: complete.** All five architectures are built and measured. What the comparison
-found is recorded in [`docs/lab-notebook.md`](docs/lab-notebook.md), with the configuration
-behind every number; the technical report is produced outside this repository and is not
-committed here, though its figures and diagrams are, in `docs/report/figures/`.
+**Status: complete.** All five architectures are built and measured. The write-up is produced
+outside this repository and is not committed here, though its figures and diagrams are, in
+`docs/report/figures/`. What is being compared, and how -- the variants, the shared interface
+and tool menu, the evaluation design and the hypotheses it tests -- is described in
+[`docs/architecture/architecture.md`](docs/architecture/architecture.md), with diagrams in
+`docs/architecture/diagrams/`.
 
 This README covers getting the repository running: installing the tooling, fetching the
 dataset, building the indexes, and running the demos and the evaluation harness.
@@ -232,26 +234,6 @@ Everything prints its baselines next to every number. The reports and figures re
 files at render time rather than quoting a number from prose, so re-running them after a new
 batch is enough to refresh every table and chart. `eval/runs/` is gitignored.
 
-
-## Where to look
-
-- [`docs/architecture/architecture.md`](docs/architecture/architecture.md): architecture,
-  variants, evaluation design and hypotheses, with diagrams in `docs/architecture/diagrams/`
-- [`docs/decisions.md`](docs/decisions.md): the decision log, including what was proposed and
-  rejected, and why
-- [`docs/lab-notebook.md`](docs/lab-notebook.md): dated findings with the config that produced
-  each number, negative results included
-- [`docs/blog/`](docs/blog/): two posts, the second on what happened when the multi-agent
-  result was actually measured
-- [`docs/licenses.md`](docs/licenses.md): dataset and model licences, including the hosted
-  ones and the gaps in what their terms actually say
-- [`docs/plan.md`](docs/plan.md): milestones, and the cut order agreed in advance
-- `docs/report/figures/`: the technical report's charts and diagrams, regenerated from the run
-  files by `eval/figures.py` and from the Mermaid sources beside them
-- `eval/replay.py` and `eval/replay_server.py`: the replay viewer, which re-derives every page
-  score from the run files rather than displaying a recorded one
-- [`CLAUDE.md`](CLAUDE.md): the brief and working rules this was built under
-
 ## Repository layout
 
 ```
@@ -260,7 +242,7 @@ web/              minimal UI
 eval/             simulator, harness, metrics, analysis   (eval/runs is gitignored)
 experiments/      settle a build question before building on it (not system evaluation)
 data/             gitignored: datasets, indexes, caches
-docs/             architecture/, blog/, report/, decisions.md, plan.md, licenses.md,
-                  lab-notebook.md
+docs/             architecture/ and report/figures/, plus the project's working records:
+                  licences, the decision log, the plan and the lab notebook
 tests/
 ```

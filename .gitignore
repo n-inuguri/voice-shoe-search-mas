@@ -19,6 +19,10 @@ CLAUDE.local.md
 # organisational details out of every tracked file, history included.
 docs/report/technical-report.md
 
+# The blog drafts, kept locally for the same reason as the report: they are
+# write-ups published elsewhere, not part of what this repository is for.
+docs/blog/
+
 # Local export route for the technical report: markdown -> HTML -> .docx, so
 # the content can be imported into a Google Doc with the house font and
 # formatting. Copied in from another project, not part of this repo's build.
