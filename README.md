@@ -50,7 +50,7 @@ runtime working set is 9 to 12 GB, so cap Ollama's loaded models if memory is ti
 ### 2. Clone and install
 
 ```bash
-git clone https://github.com/n-inuguri/voice-shoe-search-mas.git
+git clone <this repository>
 cd voice-shoe-search-mas
 uv sync                       # core dependencies only
 ```
